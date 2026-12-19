@@ -6,6 +6,7 @@ import LaborPage from './pages/LaborPage.vue'
 import QaPage from './pages/QaPage.vue'
 import BoardPage from './pages/BoardPage.vue'
 import RulesPage from './pages/RulesPage.vue'
+import AboutPage from './pages/AboutPage.vue'
 import SettingsPage from './pages/SettingsPage.vue'
 
 const loading = ref(true)
@@ -24,7 +25,8 @@ const navItems = computed(() => {
     { key: 'qa', label: t.nav_qa || 'Q&A' },
     { key: 'board', label: t.nav_board || '留言板' },
     { key: 'rules', label: t.nav_rules || '规定' },
-    { key: 'settings', label: t.nav_settings || '设置' }
+    { key: 'settings', label: t.nav_settings || '设置' },
+    { key: 'about', label: '关于' }
   ]
 })
 
@@ -47,20 +49,23 @@ const alarmOn = ref(false)
 let alarmLastKey = ''
 
 function checkAlarm(d) {
-  const al = data.value?.alarm
-  if (!al || !al.enabled) return
-  const t = String(al.time || '')
-  if (t.length < 5) return
-  const hh = t.slice(0, 2)
-  const mm = t.slice(3, 5)
+  const arr = data.value?.alarms
+  if (!Array.isArray(arr) || !arr.length) return
   const now = p2(d.getHours()) + ':' + p2(d.getMinutes())
-  const key = d.toDateString() + ' ' + hh + ':' + mm
-  if (now !== hh + ':' + mm) return
-  if (alarmLastKey === key) return
-  alarmLastKey = key
-  alarmOn.value = true
-  if (window.crdb && window.crdb.notify) {
-    window.crdb.notify('该扫地了', '现在到 ' + hh + ':' + mm + '，请值日同学去打扫卫生')
+  for (const al of arr) {
+    if (!al || !al.enabled) continue
+    const t = String(al.time || '')
+    if (t.length < 5) continue
+    const hh = t.slice(0, 2)
+    const mm = t.slice(3, 5)
+    if (now !== hh + ':' + mm) continue
+    const key = d.toDateString() + ' ' + hh + ':' + mm
+    if (alarmLastKey.includes(key)) continue
+    alarmLastKey = alarmLastKey + ',' + key
+    alarmOn.value = true
+    if (window.crdb && window.crdb.notify) {
+      window.crdb.notify('该扫地了', '现在到 ' + hh + ':' + mm + '，请值日同学去打扫卫生')
+    }
   }
 }
 
@@ -147,6 +152,13 @@ onMounted(async () => {
   if (window.crdb && window.crdb.applyBehavior) {
     window.crdb.applyBehavior({ className: data.value?.class_name })
   }
+  if (window.crdb && window.crdb.onWindowShown) {
+    let firstShow = true
+    window.crdb.onWindowShown(() => {
+      if (firstShow) { firstShow = false; return }
+      playSplash(1500)
+    })
+  }
 })
 
 const splashOn = ref(false)
@@ -163,7 +175,6 @@ function playSplash(ms) {
 function goto(key) {
   if (current.value === key) return
   current.value = key
-  playSplash(500)
 }
 
 async function exitApp() {
@@ -182,7 +193,7 @@ async function exitApp() {
     <div v-if="bg" class="crdb-bg-layer" :style="[bgStyle]"></div>
     <div class="flex flex-col h-full relative crdb-veil">
       <div class="drag-region px-7 pt-5 pb-3 shrink-0">
-      <div class="text-[26px] font-bold" style="color: var(--crdb-text)">
+      <div class="crdb-fs" style="color: var(--crdb-text)">
         {{ data?.class_name || '' }}
       </div>
     </div>
@@ -192,7 +203,7 @@ async function exitApp() {
     <div class="flex flex-1 min-h-0 pt-4 pb-4">
       <div class="shrink-0 pl-7 pr-5 flex flex-col" style="width: 140px">
         <div v-for="it in navItems" :key="it.key"
-             class="py-2.5 px-1 cursor-pointer text-[17px] select-none"
+             class="py-2.5 px-1 cursor-pointer crdb-fs select-none"
              :style="current === it.key
                ? { color: 'var(--crdb-text)', fontWeight: 700 }
                : { color: 'var(--crdb-text)', fontWeight: 400 }"
@@ -200,20 +211,21 @@ async function exitApp() {
           {{ it.label }}
         </div>
         <div class="flex-1"></div>
-        <div class="py-2.5 px-1 cursor-pointer text-[17px] select-none"
+        <div class="py-2.5 px-1 cursor-pointer crdb-fs select-none"
              style="color: var(--crdb-dim)" @click="exitApp">退出</div>
       </div>
 
       <div class="shrink-0" style="width: 1px; background: var(--crdb-line)"></div>
 
       <div class="flex-1 min-w-0 crdb-scroll px-6">
-        <div v-if="loading" class="text-[16px]" style="color: var(--crdb-dim)">加载中…</div>
+        <div v-if="loading" class="crdb-fs" style="color: var(--crdb-dim)">加载中…</div>
         <template v-else>
           <LaborPage v-if="current === 'labor'" />
           <QaPage v-else-if="current === 'qa'" />
           <BoardPage v-else-if="current === 'board'" />
           <RulesPage v-else-if="current === 'rules'" />
           <SettingsPage v-else-if="current === 'settings'" @saved="loadAll" />
+          <AboutPage v-else-if="current === 'about'" />
         </template>
       </div>
 
@@ -221,31 +233,31 @@ async function exitApp() {
 
       <div class="shrink-0 pl-5 pr-7 crdb-scroll" style="width: 220px">
         <div v-if="alarmOn" class="alarm-box mb-3">
-          <div class="text-[15px] font-bold">该扫地了</div>
+          <div class="crdb-fs">该扫地了</div>
           <div class="text-[13px] mt-1">请值日同学去打扫卫生</div>
           <div class="text-[13px] mt-2 cursor-pointer select-none"
                style="text-decoration: underline" @click="dismissAlarm">知道了</div>
         </div>
-        <div class="text-[14px]" style="color: var(--crdb-dim)">
+        <div class="crdb-fs" style="color: var(--crdb-dim)">
           {{ data?.ui_text?.label_time || '当前时间' }}
         </div>
-        <div class="text-[19px] font-bold mb-3 font-mono tabular-nums">
+        <div class="crdb-fs mb-3 font-mono tabular-nums">
           {{ today?.date?.replace(/-/g, '/') }} {{ clock }}
         </div>
 
         <div class="my-3" style="height: 1px; background: var(--crdb-line)"></div>
 
         <div v-for="(s, i) in (data?.time_slots || [])" :key="i" class="mb-3">
-          <div class="text-[14px]" style="color: var(--crdb-dim)">{{ s.name }}</div>
-          <div class="text-[17px] font-bold">{{ s.range }}</div>
+          <div class="crdb-fs" style="color: var(--crdb-dim)">{{ s.name }}</div>
+          <div class="crdb-fs">{{ s.range }}</div>
         </div>
 
         <div class="my-3" style="height: 1px; background: var(--crdb-line)"></div>
 
-        <div class="text-[14px]" style="color: var(--crdb-dim)">
+        <div class="crdb-fs" style="color: var(--crdb-dim)">
           {{ data?.ui_text?.label_check || '检查时间' }}
         </div>
-        <div class="text-[17px] font-bold">{{ data?.check_time }}</div>
+        <div class="crdb-fs">{{ data?.check_time }}</div>
       </div>
     </div>
 

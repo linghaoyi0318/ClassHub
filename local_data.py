@@ -122,7 +122,7 @@ def default_data():
         "tray_hide": True,
         "font_size": 21,
         "bg_opacity": 100,
-        "alarm": {"enabled": False, "time": "17:30"},
+        "alarms": [],
         "grid_layers": [],
         "grid_layer_active": 0,
         "ui_theme": "dark",
@@ -215,11 +215,20 @@ def _migrate(d):
         op = 100
     d["bg_opacity"] = max(0, min(100, op))
     al = d.get("alarm")
-    if not isinstance(al, dict):
-        al = {"enabled": False, "time": "17:30"}
-    al.setdefault("enabled", False)
-    al.setdefault("time", "17:30")
-    d["alarm"] = al
+    if isinstance(al, dict):
+        d.setdefault("alarms", [])
+        if al.get("enabled") or al.get("time"):
+            d["alarms"].insert(0, {"enabled": bool(al.get("enabled")),
+                                   "time": str(al.get("time") or "17:30")})
+        d.pop("alarm", None)
+    if not isinstance(d.get("alarms"), list):
+        d["alarms"] = []
+    out = []
+    for a in d["alarms"]:
+        if isinstance(a, dict) and a.get("time"):
+            out.append({"enabled": bool(a.get("enabled", True)),
+                        "time": str(a["time"])})
+    d["alarms"] = out
     if not isinstance(d.get("grid_layers"), list):
         d["grid_layers"] = []
     if d.get("grid_layers"):

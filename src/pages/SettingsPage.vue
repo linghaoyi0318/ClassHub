@@ -40,6 +40,19 @@ const allNames = computed(() => {
   return out
 })
 
+const rosterGroups = computed(() => {
+  const out = []
+  const g = form.groups || ''
+  for (const line of String(g).split('\n')) {
+    const s = line.trim()
+    if (!s) continue
+    const body = s.includes('|') ? s.slice(s.indexOf('|') + 1) : s
+    const arr = body.replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean)
+    if (arr.length) out.push(arr)
+  }
+  return out
+})
+
 function penTaskOf(nm) {
   for (const t of ['扫', '拖', '倒']) {
     if (penPick[t].includes(nm)) return t
@@ -229,8 +242,7 @@ const form = reactive({
   tray_hide: true,
   font_size: 21,
   bg_opacity: 100,
-  alarm_on: false,
-  alarm_time: '17:30',
+  alarms: [],
   theme: 'dark',
   web_pw: '1234',
   web_port: 8080
@@ -274,9 +286,7 @@ function fill() {
   form.tray_hide = d.tray_hide !== false
   form.font_size = Number(d.font_size ?? 21) || 21
   form.bg_opacity = Number(d.bg_opacity ?? 100)
-  const al = d.alarm || {}
-  form.alarm_on = !!al.enabled
-  form.alarm_time = al.time || '17:30'
+  form.alarms = (d.alarms || []).map(a => ({ time: a.time || '17:30', enabled: !!a.enabled }))
   form.theme = d.ui_theme || 'dark'
   form.web_pw = String(d.web_pw ?? '1234')
   form.web_port = Number(d.web_port ?? 8080)
@@ -312,6 +322,13 @@ watch(isAdmin, v => { if (v) fill() })
 watch(() => form.theme, v => {
   const el = document.documentElement
   v === 'dark' ? el.classList.add('dark') : el.classList.remove('dark')
+})
+watch(() => form.font_size, v => {
+  document.documentElement.style.setProperty('--crdb-font-size', (Number(v) || 21) + 'px')
+})
+watch(() => form.bg_opacity, v => {
+  const layer = document.querySelector('.crdb-bg-layer')
+  if (layer) layer.style.opacity = String((Number(v) || 0) / 100)
 })
 
 onMounted(() => {
@@ -391,7 +408,7 @@ async function save() {
     tray_hide: form.tray_hide,
     font_size: Number(form.font_size) || 21,
     bg_opacity: Number(form.bg_opacity),
-    alarm: { enabled: !!form.alarm_on, time: form.alarm_time || '17:30' },
+    alarms: form.alarms.map(a => ({ enabled: !!a.enabled, time: a.time || '17:30' })),
     ui_theme: form.theme,
     web_pw: form.web_pw || '1234',
     web_port: Number(form.web_port) || 8080
@@ -613,6 +630,13 @@ const adminBgStyle = computed(() => {
   }
 })
 
+function addAlarm() {
+  form.alarms.push({ time: '17:30', enabled: true })
+}
+function delAlarm(i) {
+  form.alarms.splice(i, 1)
+}
+
 function applyFontSize(v) {
   document.documentElement.style.setProperty('--crdb-font-size', Number(v) + 'px')
 }
@@ -666,7 +690,25 @@ function openSwap() {
           <div class="text-[14px] mb-1">检查时间</div>
           <el-input v-model="form.check_time" class="mb-3" />
           <div class="text-[14px] mb-1">时间段</div>
-          <el-input v-model="form.slots" type="textarea" :rows="3" />
+          <el-input v-model="form.slots" type="textarea" :rows="3" class="mb-4" />
+
+          <div class="text-[14px] mb-2">导出</div>
+          <div class="flex items-center gap-2 mb-3">
+            <el-button size="small" @click="doExport('roster')">导出名单</el-button>
+            <el-button size="small" @click="doExport('settings')">导出设置</el-button>
+            <el-button size="small" @click="doExport('all')">全部导出</el-button>
+          </div>
+          <div class="text-[14px] mb-2">范本</div>
+          <div class="flex items-center gap-2 mb-3">
+            <el-button size="small" @click="doTemplate('roster')">名单范本</el-button>
+            <el-button size="small" @click="doTemplate('settings')">设置范本</el-button>
+          </div>
+          <div class="text-[14px] mb-2">导入</div>
+          <div class="flex items-center gap-2 mb-3">
+            <el-button size="small" @click="pickFile('roster')">导入名单</el-button>
+            <el-button size="small" @click="pickFile('settings')">导入设置</el-button>
+            <el-button size="small" @click="pickFile('all')">导入全部</el-button>
+          </div>
         </el-tab-pane>
 
         <el-tab-pane label="文字" name="text">
@@ -711,11 +753,11 @@ function openSwap() {
             <div>
               <div class="text-[13px] mb-1" style="color: var(--crdb-dim)">日期</div>
               <el-date-picker v-model="penDate" type="date" value-format="YYYY-MM-DD"
-                              placeholder="选一天" class="w-full" />
+                              class="w-full" />
             </div>
             <div class="flex items-end gap-2">
               <el-button size="small" :disabled="!penDate || !penHasAnyone"
-                         @click="savePenalty">保存这一天</el-button>
+                         @click="savePenalty">保存</el-button>
               <el-button size="small" @click="penPickClear">清空</el-button>
             </div>
           </div>
@@ -724,11 +766,14 @@ function openSwap() {
             点名字在 无 → 扫 → 拖 → 倒 之间切换
           </div>
           <div class="max-h-[360px] overflow-y-auto pr-2 crdb-scroll">
-            <div class="flex flex-wrap gap-2">
-              <span v-for="nm in allNames" :key="'pen-' + nm"
-                    class="px-2.5 py-1 rounded-md text-[13px] cursor-pointer border select-none"
-                    :class="penTagClass(nm)"
-                    @click="penTagClick(nm)">{{ nm }}</span>
+            <div v-for="(g, gi) in rosterGroups" :key="'pg' + gi" class="mb-2">
+              <div class="text-[12px] mb-1" style="color: var(--crdb-dim)">第{{ gi + 1 }}组</div>
+              <div class="flex flex-wrap gap-2">
+                <span v-for="nm in g" :key="'pen-' + nm"
+                      class="px-2.5 py-1 rounded-md text-[13px] cursor-pointer border select-none"
+                      :class="penTagClass(nm)"
+                      @click="penTagClick(nm)">{{ nm }}</span>
+              </div>
             </div>
           </div>
 
@@ -749,9 +794,6 @@ function openSwap() {
         </el-tab-pane>
 
         <el-tab-pane label="大扫除" name="cleanup">
-          <div class="text-[13px] mb-3" style="color: var(--crdb-dim)">
-            每周三下午显示以下分工（不改变正常轮换）
-          </div>
           <div v-for="(s, i) in cleanSections" :key="'cs' + i" class="mb-3">
             <div class="flex items-center gap-2 mb-1">
               <span class="text-[13px]" style="color: var(--crdb-dim)">分工</span>
@@ -762,10 +804,8 @@ function openSwap() {
             <el-input v-model="s.text" size="small"
                       placeholder="人名，逗号分隔" />
           </div>
-          <el-button size="small" @click="cleanAdd">加一条分工</el-button>
-          <el-button size="small" type="primary" @click="saveCleanup">保存大扫除</el-button>
-          <div v-if="!cleanSections.length" class="text-[13px] mt-2"
-               style="color: var(--crdb-dim)">还没有分工，点加一条</div>
+          <el-button size="small" @click="cleanAdd">分工</el-button>
+          <el-button size="small" type="primary" @click="saveCleanup">保存</el-button>
         </el-tab-pane>
 
         <el-tab-pane label="问答" name="faq">
@@ -845,14 +885,14 @@ function openSwap() {
           <div class="my-3" style="height: 1px; background: var(--crdb-line)"></div>
 
           <div class="text-[14px] mb-1">闹钟</div>
-          <div class="flex items-center gap-3 mb-2">
-            <el-checkbox v-model="form.alarm_on">开启提醒</el-checkbox>
-            <el-time-picker v-model="form.alarm_time" format="HH:mm" value-format="HH:mm"
-                            placeholder="时间" style="width: 110px" :disabled="!form.alarm_on" />
+          <div v-for="(a, i) in form.alarms" :key="'al' + i" class="flex items-center gap-3 mb-2">
+            <el-time-picker v-model="a.time" format="HH:mm" value-format="HH:mm"
+                            style="width: 110px" />
+            <el-checkbox v-model="a.enabled">开</el-checkbox>
+            <span class="cursor-pointer text-[13px]" style="color: var(--crdb-dim)"
+                  @click="delAlarm(i)">删</span>
           </div>
-          <div class="text-[12px]" style="color: var(--crdb-dim)">
-            到点后会在侧栏弹出提醒，并发系统通知
-          </div>
+          <el-button size="small" @click="addAlarm">闹钟</el-button>
         </el-tab-pane>
 
         <el-tab-pane label="网页" name="web">
@@ -868,70 +908,7 @@ function openSwap() {
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="导出 / 导入" name="transfer">
-          <div class="text-[14px] font-bold mb-2">导出</div>
-          <div class="flex items-center gap-2 mb-4">
-            <el-button size="small" @click="doExport('roster')">导出名单</el-button>
-            <el-button size="small" @click="doExport('settings')">导出设置</el-button>
-            <el-button size="small" @click="doExport('all')">全部导出</el-button>
-            <span class="text-[12px]" style="color: var(--crdb-dim)">.json</span>
-          </div>
-          <div class="text-[14px] font-bold mb-2">范本</div>
-          <div class="flex items-center gap-2 mb-4">
-            <el-button size="small" @click="doTemplate('roster')">名单范本</el-button>
-            <el-button size="small" @click="doTemplate('settings')">设置范本</el-button>
-          </div>
-          <div class="text-[14px] font-bold mb-2">导入</div>
-          <div class="flex items-center gap-2 mb-3">
-            <el-button size="small" @click="pickFile('roster')">导入名单</el-button>
-            <el-button size="small" @click="pickFile('settings')">导入设置</el-button>
-            <el-button size="small" @click="pickFile('all')">导入全部</el-button>
-          </div>
-          <div class="text-[12px]" style="color: var(--crdb-dim)">
-            选 .json 文件（也支持 .txt 里写 JSON）
-          </div>
-
-          <div class="text-[13px] mt-4" style="color: var(--crdb-dim)">
-            当前名单：{{ (form.groups || '').split('\n').filter(x => x.trim()).length }} 组
-          </div>
-        </el-tab-pane>
-
-        <el-tab-pane label="关于" name="about">
-          <div class="text-[15px] font-bold mb-2">CRDB v2.4</div>
-          <div class="text-[13px] mb-4" style="line-height: 1.8">
-            教室白板上用的值日公示看板。每天轮到哪一组、谁扫地、谁拖地、谁倒垃圾、明天轮到谁，
-            全自动轮换，挂在教室白板上一整学年不用管。
-          </div>
-
-          <div class="text-[14px] font-bold mb-1">仓库地址</div>
-          <div class="text-[13px] mb-4" style="color: var(--crdb-accent); word-break: break-all">
-            https://github.com/linghaoyi0318/ClassHub
-          </div>
-
-          <div class="text-[14px] font-bold mb-1">制作流程</div>
-          <div class="text-[13px] mb-4" style="line-height: 1.9">
-            <div><b>V1.0</b>　Python + tkinter 写的第一个版本。三段式白底黑字界面，六个页面
-              （劳动 / Q&A / 留言板 / 规定 / .dll / 设置），轮换、分工、人员调换已经成型。</div>
-            <div><b>V2.0</b>　换引擎重写：Electron + Vue 3 + Element Plus + Tailwind CSS，界面重做，
-              数据层沿用 V1 的 Python 后端（通过本地 HTTP 接口通信）。之后陆续加了：
-              开屏动画、罚扫名单、周三大扫除、人员调换（重写）、点阵图（20×12）、
-              背景图与透明度、深浅主题、字体大小可调、闹钟提醒、导出 / 导入 / 范本、
-              网页端（局域网只读看板）、托盘与自启动、窗口模式（窗口 / 无边框 / 全屏）。</div>
-          </div>
-
-          <div class="text-[14px] font-bold mb-1">引擎与技术</div>
-          <div class="text-[13px] mb-4" style="line-height: 1.9">
-            <div>界面层：Electron 33 + Vue 3 + Element Plus + Tailwind CSS，Vite 6 打包</div>
-            <div>数据层：Python 3，本地 HTTP 服务（127.0.0.1:8791），数据存 JSON</div>
-            <div>打包：electron-builder，产出 Windows 绿色版</div>
-            <div>网页端：Python 单独进程，可局域网 / 内网穿透访问（只读）</div>
-          </div>
-
-          <div class="text-[13px]" style="color: var(--crdb-dim)">
-            编写人员：凌豪忆　丛雨喵　｜　打包支持：大肥鱼（deepseek-v4-flash）
-          </div>
-        </el-tab-pane>
-      </el-tabs>
+              </el-tabs>
 
       <SwapDialog v-model="swapVisible" @done="refreshToday" />
       </div>

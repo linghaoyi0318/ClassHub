@@ -272,6 +272,12 @@ function createWindow() {
     }
   })
 
+  mainWindow.on('show', () => {
+    if (mainWindow && mainWindow.webContents) {
+      mainWindow.webContents.send('window-shown')
+    }
+  })
+
   mainWindow.on('closed', () => {
     mainWindow = null
   })

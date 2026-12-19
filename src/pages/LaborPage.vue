@@ -278,7 +278,6 @@ onMounted(() => {
 }
 .zoom-title {
   font-size: clamp(28px, 3.4vw, 52px);
-  font-weight: 700;
   margin-bottom: 2.2vh;
   color: var(--crdb-text);
 }
@@ -288,7 +287,6 @@ onMounted(() => {
 }
 .zoom-line {
   font-size: clamp(20px, 2.1vw, 34px);
-  font-weight: 700;
   margin-bottom: 1vh;
   color: var(--crdb-text);
 }
@@ -308,7 +306,6 @@ onMounted(() => {
 }
 .zoom-task-key {
   font-size: clamp(28px, 3vw, 46px);
-  font-weight: 700;
   width: 2.2em;
   flex-shrink: 0;
   color: var(--crdb-text);

@@ -10,5 +10,8 @@ contextBridge.exposeInMainWorld('crdb', {
   backendUrl: () => ipcRenderer.invoke('backend-url'),
   quit: () => ipcRenderer.invoke('quit'),
   dataDir: () => ipcRenderer.invoke('data-dir'),
-  notify: (title, body) => ipcRenderer.invoke('notify', title, body)
+  notify: (title, body) => ipcRenderer.invoke('notify', title, body),
+  onWindowShown: (cb) => {
+    ipcRenderer.on('window-shown', () => cb())
+  }
 })
