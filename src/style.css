@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --crdb-bg: #f5f6f8;
+  --crdb-card: #ffffff;
+  --crdb-card2: #f0f2f5;
+  --crdb-line: #dcdfe6;
+  --crdb-text: #1f2329;
+  --crdb-dim: #6b7280;
+  --crdb-accent: #2c6fb0;
+}
+
+html.dark {
+  --crdb-bg: #0f1115;
+  --crdb-card: #171a21;
+  --crdb-card2: #1e222b;
+  --crdb-line: #2a2f3a;
+  --crdb-text: #e6e8ec;
+  --crdb-dim: #9aa1ad;
+  --crdb-accent: #4a9eea;
+}
+
+html, body, #app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--crdb-bg);
+  color: var(--crdb-text);
+  font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+  overflow: hidden;
+  user-select: none;
+}
+
+input, textarea {
+  user-select: text;
+}
+
+.crdb-card {
+  background: var(--crdb-card);
+  border: 1px solid var(--crdb-line);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+
+html.dark .crdb-card {
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.4);
+}
+
+.crdb-dim {
+  color: var(--crdb-dim);
+}
+
+.crdb-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.crdb-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.crdb-scroll::-webkit-scrollbar-thumb {
+  background: var(--crdb-line);
+  border-radius: 4px;
+}
+
+.crdb-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Element Plus 微调：让卡片和整体色调统一 */
+.el-card {
+  background: var(--crdb-card) !important;
+  border-color: var(--crdb-line) !important;
+}
+
+.el-button {
+  font-family: inherit;
+}
+
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}

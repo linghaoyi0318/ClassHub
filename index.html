@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CRDB</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+    body { background: #0f1115; }
+    body.theme-light { background: #f5f6f8; }
+    #splash {
+      position: fixed; inset: 0; z-index: 99999;
+      background: #0f1115;
+      display: flex; align-items: center; justify-content: center;
+      transition: opacity 350ms ease;
+    }
+    #splash.theme-light { background: #f5f6f8; }
+    #splash.out { opacity: 0; pointer-events: none; }
+    #splash .row { display: flex; align-items: center; gap: 18px; }
+    #splash .name {
+      font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      font-weight: 900;
+      font-size: 40px;
+      letter-spacing: 2px;
+      color: #e6e8ec;
+      line-height: 1;
+    }
+    #splash.theme-light .name { color: #1f2329; }
+    #splash .ring {
+      width: 34px; height: 34px;
+      border-radius: 50%;
+      border: 3px solid rgba(230, 232, 236, 0.22);
+      border-top-color: #e6e8ec;
+      animation: spin 1s linear 1 forwards;
+      box-sizing: border-box;
+    }
+    #splash.theme-light .ring {
+      border-color: rgba(31, 35, 41, 0.22);
+      border-top-color: #1f2329;
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="splash">
+    <div class="row">
+      <div class="name">LHY.リンハオイー</div>
+      <div class="ring"></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var el = document.getElementById('splash')
+      var q = (location.search || '').match(/[?&]theme=(light|dark)/)
+      if (q && q[1] === 'light') {
+        el.classList.add('theme-light')
+        document.body.classList.add('theme-light')
+      }
+      setTimeout(function () {
+        el.classList.add('out')
+        setTimeout(function () {
+          if (el && el.parentNode) el.parentNode.removeChild(el)
+        }, 400)
+      }, 1500)
+    })()
+  </script>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

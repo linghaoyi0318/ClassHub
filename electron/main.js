@@ -1,0 +1,537 @@
+const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage } = require('electron')
+const path = require('path')
+const fs = require('fs')
+const os = require('os')
+const { spawn } = require('child_process')
+
+const IS_DEV = !app.isPackaged && process.env.CRDB_FORCE_PROD !== '1'
+const BACKEND_PORT = 8791
+
+// 自定义协议，file:// 下 ES module 会被 CORS 拦
+const { protocol, net } = require('electron')
+const { pathToFileURL } = require('url')
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
+])
+
+let mainWindow = null
+let tray = null
+let backendProc = null
+let quitting = false
+
+// 托盘兜底图标
+const TRAY_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAcElEQVR42u2XwQ0AIAgD2X8yttIVoJZQFRK/7cUIVLOpRLn7ipw2YzoIakwBYZlDEGzzFMSJEAWCcY2wBvMhQVrsdkrpVfVyWFcSoHKSDsAA3AHw1xxoH8USy6h9HUsEkvZIJhFKJWK5xMdE5mv2dG2P3x2E8puSIQAAAABJRU5ErkJggg=='
+
+// ---------- 后端 ----------
+function backendDir() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'backend')
+  }
+  return path.join(__dirname, '..')
+}
+
+function backendScripts() {
+  const cands = []
+  if (app.isPackaged) cands.push(path.join(process.resourcesPath, 'backend'))
+  cands.push(path.join(__dirname, '..'))
+  cands.push(path.join(__dirname, '..', 'backend'))
+  const out = []
+  for (const c of cands) {
+    const p = path.join(c, 'backend.py')
+    if (fs.existsSync(p) && !out.includes(p)) out.push(p)
+  }
+  return out
+}
+
+function dataDir() {
+  const base = process.env.USERPROFILE || process.env.HOME || os.homedir()
+  return path.join(base, 'Classroom Dashboard')
+}
+
+function findPython() {
+  const cands = [
+    process.env.CRDB_PYTHON,
+    'python',
+    'python3',
+    'py'
+  ].filter(Boolean)
+  const { execFileSync } = require('child_process')
+  for (const c of cands) {
+    try {
+      execFileSync(c, ['-c', 'import sys'], { stdio: 'ignore', windowsHide: true, timeout: 5000 })
+      return c
+    } catch (e) { /* 试下一个 */ }
+  }
+  return 'python'
+}
+
+let backendUrl = null
+
+function probeBackend(cb, tries) {
+  const http = require('http')
+  const n = tries ?? 40
+  const req = http.get({ host: '127.0.0.1', port: BACKEND_PORT, path: '/api/ping', timeout: 1200 }, res => {
+    let b = ''
+    res.on('data', d => { b += d })
+    res.on('end', () => {
+      if (res.statusCode === 200) {
+        backendUrl = `http://127.0.0.1:${BACKEND_PORT}`
+        cb(true)
+      } else if (n > 0) {
+        setTimeout(() => probeBackend(cb, n - 1), 300)
+      } else {
+        cb(false)
+      }
+    })
+  })
+  req.on('error', () => {
+    if (n > 0) setTimeout(() => probeBackend(cb, n - 1), 300)
+    else cb(false)
+  })
+  req.on('timeout', () => { req.destroy() })
+}
+
+function startBackend(cb) {
+  backendUrl = null
+  const scripts = backendScripts()
+  const script = scripts[0]
+  if (!script) {
+    console.error('backend.py not found')
+    cb && cb(false)
+    return
+  }
+  const dir = path.dirname(script)
+  const py = findPython()
+  const args = ['-u', script, String(BACKEND_PORT)]
+
+  try {
+    backendProc = spawn(py, args, {
+      cwd: dir,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+  } catch (e) {
+    console.error('spawn failed', e)
+    cb && cb(false)
+    return
+  }
+
+  backendProc.stdout.on('data', d => {
+    console.log('[backend]', d.toString().trim())
+  })
+  backendProc.stderr.on('data', d => {
+    console.error('[backend err]', d.toString().trim())
+  })
+  backendProc.on('exit', code => {
+    console.log('[backend] exited', code)
+    backendProc = null
+  })
+
+  probeBackend(ok => {
+    console.log('[backend] ready:', ok)
+    cb && cb(ok)
+  })
+}
+
+function stopBackend() {
+  if (backendProc) {
+    try {
+      backendProc.kill()
+    } catch (e) { /* ignore */ }
+    backendProc = null
+  }
+}
+
+// ---------- 窗口 ----------
+function applyWindowMode(mode, size) {
+  if (!mainWindow) return
+  let w = 1280
+  let h = 800
+  if (size && /^\d+x\d+$/i.test(size)) {
+    const [a, b] = size.toLowerCase().split('x')
+    w = parseInt(a, 10) || 1280
+    h = parseInt(b, 10) || 800
+  }
+
+  mainWindow.setFullScreen(false)
+  if (mode === 'fullscreen') {
+    mainWindow.setFullScreen(true)
+  } else if (mode === 'borderless') {
+    mainWindow.setBounds({
+      x: Math.max(0, Math.round((screenWidth() - w) / 2)),
+      y: Math.max(0, Math.round((screenHeight() - h) / 2)),
+      width: w,
+      height: h
+    })
+  } else {
+    mainWindow.setSize(w, h, false)
+  }
+  mainWindow.setResizable(mode === 'window')
+}
+
+function screenWidth() {
+  try {
+    const { screen } = require('electron')
+    return screen.getPrimaryDisplay().workAreaSize.width
+  } catch (e) {
+    return 1920
+  }
+}
+
+function screenHeight() {
+  try {
+    const { screen } = require('electron')
+    return screen.getPrimaryDisplay().workAreaSize.height
+  } catch (e) {
+    return 1080
+  }
+}
+
+function iconPath() {
+  const cands = []
+  if (process.resourcesPath) cands.push(path.join(process.resourcesPath, 'icon.ico'))
+  cands.push(path.join(__dirname, '..', 'build', 'icon.ico'))
+  cands.push(path.join(__dirname, '..', 'icon.ico'))
+  if (app.isPackaged) cands.push(path.join(path.dirname(process.execPath), 'resources', 'icon.ico'))
+  for (const p of cands) {
+    if (fs.existsSync(p)) return p
+  }
+  return null
+}
+
+function readTheme() {
+  try {
+    const p = path.join(dataDir(), 'data.json')
+    if (!fs.existsSync(p)) return 'dark'
+    const d = JSON.parse(fs.readFileSync(p, 'utf8'))
+    return d && d.ui_theme === 'light' ? 'light' : 'dark'
+  } catch (e) {
+    return 'dark'
+  }
+}
+
+function createWindow() {
+  const ic = iconPath()
+  const th = readTheme()
+  const bg = th === 'light' ? '#f5f6f8' : '#0f1115'
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 1000,
+    minHeight: 660,
+    backgroundColor: bg,
+    icon: ic || undefined,
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+  if (IS_DEV) {
+    mainWindow.loadURL('http://127.0.0.1:5173/?theme=' + th)
+  } else {
+    mainWindow.loadURL('app://crdb/index.html?theme=' + th)
+  }
+  mainWindow.once('ready-to-show', () => {
+    const startTray = process.argv.includes('--tray')
+    if (!startTray) mainWindow.show()
+  })
+
+  mainWindow.on('close', e => {
+    if (!quitting && tray) {
+      e.preventDefault()
+      mainWindow.hide()
+    }
+  })
+
+  // 网易云里点外链时用系统浏览器
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) {
+      require('shell').openExternal(url)
+    }
+    return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('will-navigate', (e, url) => {
+    if (/^app:\/\//i.test(url)) return
+    const cur = mainWindow.webContents.getURL()
+    if (url !== cur && /^https?:/i.test(url) && !cur.startsWith('http://127.0.0.1:5173')) {
+      e.preventDefault()
+      require('shell').openExternal(url)
+    }
+  })
+
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+}
+
+function createTray() {
+  if (tray) return
+  const ic = iconPath()
+  let img = null
+  if (ic) {
+    img = nativeImage.createFromPath(ic)
+  }
+  if (!img || img.isEmpty()) {
+    img = nativeImage.createFromBuffer(Buffer.from(TRAY_PNG_B64, 'base64'))
+  }
+  if (!img || img.isEmpty()) {
+    console.error('tray icon empty')
+    return
+  }
+  try {
+    img = img.resize({ width: 16, height: 16 })
+  } catch (e) { /* 尺寸不合就原样用 */ }
+
+  try {
+    tray = new Tray(img)
+  } catch (e) {
+    console.error('tray create failed', e)
+    tray = null
+    return
+  }
+  tray.setToolTip('CRDB')
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: '显示界面',
+      click: () => {
+        if (mainWindow) {
+          mainWindow.show()
+          mainWindow.focus()
+        }
+      }
+    },
+    {
+      label: '隐藏界面',
+      click: () => {
+        if (mainWindow) mainWindow.hide()
+      }
+    },
+    { type: 'separator' },
+    {
+      label: '退出程序',
+      click: () => {
+        quitting = true
+        app.quit()
+      }
+    }
+  ])
+  tray.setContextMenu(menu)
+
+  tray.on('click', () => {
+    if (mainWindow) {
+      if (mainWindow.isVisible()) mainWindow.hide()
+      else {
+        mainWindow.show()
+        mainWindow.focus()
+      }
+    }
+  })
+}
+
+// ---------- 自启动 ----------
+function runKeyPath() {
+  return 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'
+}
+
+function setAutoStart(enable, withUi) {
+  if (process.platform !== 'win32') return false
+  try {
+    const { execFileSync } = require('child_process')
+    const name = 'CRDB'
+    if (!enable) {
+      try {
+        execFileSync('reg', ['delete', runKeyPath(), '/v', name, '/f'],
+          { stdio: 'ignore', windowsHide: true })
+      } catch (e) { /* 本来就没有 */ }
+      return true
+    }
+    let cmd
+    if (app.isPackaged) {
+      cmd = `"${process.execPath}"`
+      if (!withUi) cmd += ' --tray'
+    } else {
+      cmd = `"${process.execPath}" "${path.join(__dirname, '..')}"`
+      if (!withUi) cmd += ' --tray'
+    }
+    execFileSync('reg', ['add', runKeyPath(), '/v', name, '/t', 'REG_SZ',
+      '/d', cmd, '/f'], { stdio: 'ignore', windowsHide: true })
+    return true
+  } catch (e) {
+    console.error('setAutoStart failed', e)
+    return false
+  }
+}
+
+// ---------- IPC ----------
+ipcMain.handle('pick-image', async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: '选择背景图',
+    properties: ['openFile'],
+    filters: [
+      { name: '图片', extensions: ['png', 'gif', 'jpg', 'jpeg', 'webp', 'bmp'] },
+      { name: '所有文件', extensions: ['*'] }
+    ]
+  })
+  if (r.canceled || !r.filePaths.length) return null
+  return r.filePaths[0]
+})
+
+ipcMain.handle('set-window-mode', async (e, mode, size) => {
+  applyWindowMode(mode, size)
+  return true
+})
+
+ipcMain.handle('set-autostart', async (e, enable, withUi) => {
+  return setAutoStart(enable, withUi)
+})
+
+ipcMain.handle('quit', async () => {
+  quitting = true
+  app.quit()
+  return true
+})
+
+ipcMain.handle('data-dir', async () => dataDir())
+
+// 前端启动时问后端地址
+ipcMain.handle('backend-url', async () => {
+  if (backendUrl) return backendUrl
+  return new Promise(resolve => probeBackend(ok => resolve(ok ? backendUrl : null)))
+})
+
+// 读配置决定关窗行为
+ipcMain.handle('apply-behavior', async (e, opt) => {
+  const o = opt || {}
+  if (tray) tray.setToolTip(o.className ? String(o.className) : 'CRDB')
+  return true
+})
+
+ipcMain.handle('save-file', async (e, base64) => {
+  if (!base64) return null
+  const r = await dialog.showSaveDialog(mainWindow, {
+    title: '保存图片',
+    defaultPath: path.join(app.getPath('pictures'), 'background.png'),
+    filters: [{ name: 'PNG', extensions: ['png'] }]
+  })
+  if (r.canceled || !r.filePath) return null
+  try {
+    const raw = Buffer.from(String(base64).replace(/^data:[^,]+,/, ''), 'base64')
+    fs.writeFileSync(r.filePath, raw)
+    return r.filePath
+  } catch (err) {
+    return null
+  }
+})
+
+ipcMain.handle('save-text', async (e, name, text) => {
+  if (name === undefined || text === undefined) return null
+  const r = await dialog.showSaveDialog(mainWindow, {
+    title: '导出',
+    defaultPath: path.join(app.getPath('documents'), String(name)),
+    filters: [
+      { name: 'JSON', extensions: ['json'] },
+      { name: '文本', extensions: ['txt'] }
+    ]
+  })
+  if (r.canceled || !r.filePath) return null
+  try {
+    fs.writeFileSync(r.filePath, String(text), 'utf8')
+    return r.filePath
+  } catch (err) {
+    return null
+  }
+})
+
+ipcMain.handle('pick-text', async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: '选择文件',
+    properties: ['openFile'],
+    filters: [
+      { name: 'JSON / 文本', extensions: ['json', 'txt'] },
+      { name: '所有文件', extensions: ['*'] }
+    ]
+  })
+  if (r.canceled || !r.filePaths.length) return null
+  try {
+    return fs.readFileSync(r.filePaths[0], 'utf8')
+  } catch (err) {
+    return null
+  }
+})
+
+// ---------- 生命周期 ----------
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+    }
+  })
+
+  app.whenReady().then(() => {
+    // app:// 映射到 dist 目录（兼容 asar）
+    const distDir = path.join(__dirname, '..', 'dist')
+    const MIME = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.svg': 'image/svg+xml',
+      '.ico': 'image/x-icon',
+      '.woff': 'font/woff',
+      '.woff2': 'font/woff2',
+      '.ttf': 'font/ttf'
+    }
+    protocol.handle('app', async req => {
+      let p = decodeURIComponent(new URL(req.url).pathname)
+      if (!p || p === '/') p = '/index.html'
+      const full = path.join(distDir, p)
+      if (!full.startsWith(distDir)) {
+        return new Response('forbidden', { status: 403 })
+      }
+      try {
+        const data = await fs.promises.readFile(full)
+        const mime = MIME[path.extname(full).toLowerCase()] || 'application/octet-stream'
+        return new Response(data, { headers: { 'Content-Type': mime } })
+      } catch (e) {
+        return new Response('not found', { status: 404 })
+      }
+    })
+
+    createWindow()
+    createTray()
+    startBackend(ok => {
+      if (!ok) console.error('后端未能启动')
+    })
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    })
+  })
+
+  app.on('before-quit', () => {
+    quitting = true
+  })
+
+  app.on('will-quit', () => {
+    stopBackend()
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      // 有托盘时保持后台运行
+      if (!tray) app.quit()
+    }
+  })
+}
