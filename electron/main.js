@@ -30,15 +30,19 @@ function backendDir() {
   return path.join(__dirname, '..')
 }
 
-function backendScripts() {
-  const cands = []
-  if (app.isPackaged) cands.push(path.join(process.resourcesPath, 'backend'))
-  cands.push(path.join(__dirname, '..'))
-  cands.push(path.join(__dirname, '..', 'backend'))
+function backendCandidates() {
+  const dirs = []
+  if (app.isPackaged) dirs.push(path.join(process.resourcesPath, 'backend'))
+  dirs.push(path.join(__dirname, '..'))
+  dirs.push(path.join(__dirname, '..', 'backend'))
   const out = []
-  for (const c of cands) {
-    const p = path.join(c, 'backend.py')
-    if (fs.existsSync(p) && !out.includes(p)) out.push(p)
+  for (const d of dirs) {
+    const exe = path.join(d, 'backend.exe')
+    if (fs.existsSync(exe)) out.push({ file: exe, exe: true })
+  }
+  for (const d of dirs) {
+    const py = path.join(d, 'backend.py')
+    if (fs.existsSync(py)) out.push({ file: py, exe: false })
   }
   return out
 }
@@ -93,19 +97,24 @@ function probeBackend(cb, tries) {
 
 function startBackend(cb) {
   backendUrl = null
-  const scripts = backendScripts()
-  const script = scripts[0]
-  if (!script) {
-    console.error('backend.py not found')
+  const cands = backendCandidates()
+  const pick = cands[0]
+  if (!pick) {
+    console.error('backend not found')
     cb && cb(false)
     return
   }
-  const dir = path.dirname(script)
-  const py = findPython()
-  const args = ['-u', script, String(BACKEND_PORT)]
+  const dir = path.dirname(pick.file)
+  const args = [String(BACKEND_PORT)]
+  let cmd = pick.file
+  let spawnArgs = args
+  if (!pick.exe) {
+    cmd = findPython()
+    spawnArgs = ['-u', pick.file, String(BACKEND_PORT)]
+  }
 
   try {
-    backendProc = spawn(py, args, {
+    backendProc = spawn(cmd, spawnArgs, {
       cwd: dir,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
@@ -397,6 +406,32 @@ ipcMain.handle('quit', async () => {
 })
 
 ipcMain.handle('data-dir', async () => dataDir())
+
+ipcMain.handle('notify', async (e, title, body) => {
+  try {
+    const { Notification } = require('electron')
+    if (!Notification.isSupported()) return false
+    const ic = iconPath()
+    const n = new Notification({
+      title: String(title || 'CRDB'),
+      body: String(body || ''),
+      icon: ic || undefined,
+      timeoutType: 'never'
+    })
+    n.on('click', () => {
+      if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.show()
+        mainWindow.focus()
+      }
+    })
+    n.show()
+    return true
+  } catch (err) {
+    console.error('notify failed', err)
+    return false
+  }
+})
 
 // 前端启动时问后端地址
 ipcMain.handle('backend-url', async () => {

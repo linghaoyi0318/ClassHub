@@ -91,3 +91,7 @@ html.dark .crdb-card {
 .no-drag {
   -webkit-app-region: no-drag;
 }
+.crdb-fs {
+  font-size: var(--crdb-font-size, 21px);
+  line-height: 1.5;
+}

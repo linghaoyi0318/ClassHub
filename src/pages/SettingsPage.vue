@@ -74,6 +74,59 @@ function penPickClear() {
 
 const cleanSections = ref([])
 
+const gridLayers = ref([{ name: '图层1', grid: [], box: null }])
+const gridActive = ref(0)
+
+function gridBlank() {
+  return Array.from({ length: 12 }, () => Array.from({ length: 20 }, () => ''))
+}
+
+function gridFromData() {
+  const d = data.value || {}
+  let arr = (d.grid_layers || []).map(x => ({
+    name: x.name || '',
+    grid: JSON.parse(JSON.stringify(x.grid || gridBlank())),
+    box: x.box ? { ...x.box } : { r0: 0, c0: 0, r1: 11, c1: 19 }
+  }))
+  if (!arr.length) {
+    arr = [{ name: '图层1', grid: JSON.parse(JSON.stringify(d.grid || gridBlank())),
+             box: { ...(d.grid_box || { r0: 0, c0: 0, r1: 11, c1: 19 }) } }]
+  }
+  gridLayers.value = arr
+  gridActive.value = Math.min(Number(d.grid_layer_active || 0) || 0, arr.length - 1)
+}
+
+function switchGridLayer(i) {
+  gridActive.value = i
+  const ly = gridLayers.value[i]
+  if (!ly) return
+  form.grid = JSON.parse(JSON.stringify(ly.grid || gridBlank()))
+  form.box = { ...(ly.box || { r0: 0, c0: 0, r1: 11, c1: 19 }) }
+}
+
+function syncActiveLayer() {
+  const ly = gridLayers.value[gridActive.value]
+  if (!ly) return
+  ly.grid = JSON.parse(JSON.stringify(form.grid || []))
+  ly.box = { ...(form.box || { r0: 0, c0: 0, r1: 11, c1: 19 }) }
+}
+
+function addGridLayer() {
+  syncActiveLayer()
+  gridLayers.value.push({
+    name: '图层' + (gridLayers.value.length + 1),
+    grid: gridBlank(),
+    box: { r0: 0, c0: 0, r1: 11, c1: 19 }
+  })
+  switchGridLayer(gridLayers.value.length - 1)
+}
+
+function delGridLayer() {
+  if (gridLayers.value.length <= 1) return
+  gridLayers.value.splice(gridActive.value, 1)
+  switchGridLayer(Math.min(gridActive.value, gridLayers.value.length - 1))
+}
+
 function cleanAdd() {
   cleanSections.value.push({ name: '', text: '' })
 }
@@ -174,6 +227,10 @@ const form = reactive({
   auto_app: false,
   auto_ui: true,
   tray_hide: true,
+  font_size: 21,
+  bg_opacity: 100,
+  alarm_on: false,
+  alarm_time: '17:30',
   theme: 'dark',
   web_pw: '1234',
   web_port: 8080
@@ -209,11 +266,17 @@ function fill() {
   form.rules = (d.rules || []).map(x => `${x.q}|${x.a}`).join('\n')
   form.grid = JSON.parse(JSON.stringify(d.grid || []))
   form.box = { ...(d.grid_box || { r0: 0, c0: 0, r1: 11, c1: 19 }) }
+  gridFromData()
   form.win_mode = d.win_mode || 'fullscreen'
   form.win_size = d.win_size || '1280x800'
   form.auto_app = !!d.autostart_app
   form.auto_ui = d.autostart_ui !== false
   form.tray_hide = d.tray_hide !== false
+  form.font_size = Number(d.font_size ?? 21) || 21
+  form.bg_opacity = Number(d.bg_opacity ?? 100)
+  const al = d.alarm || {}
+  form.alarm_on = !!al.enabled
+  form.alarm_time = al.time || '17:30'
   form.theme = d.ui_theme || 'dark'
   form.web_pw = String(d.web_pw ?? '1234')
   form.web_port = Number(d.web_port ?? 8080)
@@ -301,6 +364,8 @@ async function save() {
   if (!Number.isFinite(bi) || bi < 0) bi = 0
   bi = bi % g.length
 
+  syncActiveLayer()
+
   const merged = {
     ...data.value,
     class_name: form.class_name,
@@ -317,11 +382,16 @@ async function save() {
     rules: pairs(form.rules),
     grid: form.grid,
     grid_box: form.box,
+    grid_layers: gridLayers.value.map(x => ({ name: x.name || '', grid: x.grid, box: x.box })),
+    grid_layer_active: gridActive.value,
     win_mode: form.win_mode,
     win_size: form.win_size,
     autostart_app: form.auto_app,
     autostart_ui: form.auto_ui,
     tray_hide: form.tray_hide,
+    font_size: Number(form.font_size) || 21,
+    bg_opacity: Number(form.bg_opacity),
+    alarm: { enabled: !!form.alarm_on, time: form.alarm_time || '17:30' },
     ui_theme: form.theme,
     web_pw: form.web_pw || '1234',
     web_port: Number(form.web_port) || 8080
@@ -543,6 +613,15 @@ const adminBgStyle = computed(() => {
   }
 })
 
+function applyFontSize(v) {
+  document.documentElement.style.setProperty('--crdb-font-size', Number(v) + 'px')
+}
+
+function applyBgOpacity(v) {
+  const layer = document.querySelector('.crdb-bg-layer')
+  if (layer) layer.style.opacity = String((Number(v) || 0) / 100)
+}
+
 function openSwap() {
   swapVisible.value = true
 }
@@ -698,6 +777,19 @@ function openSwap() {
         </el-tab-pane>
 
         <el-tab-pane label="区域图" name="grid">
+          <div class="flex items-center gap-2 mb-3">
+            <span class="text-[13px]" style="color: var(--crdb-dim)">图层</span>
+            <el-select v-model="gridActive" size="small" style="width: 160px"
+                       @change="switchGridLayer">
+              <el-option v-for="(ly, i) in gridLayers" :key="i"
+                         :label="ly.name || ('图层' + (i + 1))" :value="i" />
+            </el-select>
+            <el-button size="small" @click="addGridLayer">加图层</el-button>
+            <el-button size="small" :disabled="gridLayers.length <= 1"
+                       @click="delGridLayer">删图层</el-button>
+            <el-input v-model="gridLayers[gridActive].name" size="small"
+                      placeholder="图层名" style="width: 120px" />
+          </div>
           <GridEditor v-model="form.grid" v-model:box="form.box" />
         </el-tab-pane>
 
@@ -707,13 +799,26 @@ function openSwap() {
             <el-radio-button label="dark">深色</el-radio-button>
             <el-radio-button label="light">浅色</el-radio-button>
           </el-radio-group>
-
-          <div class="text-[14px] mb-1">背景图</div>
-          <div class="flex items-center gap-2 mb-4">
+<div class="text-[14px] mb-1">背景图</div>
+          <div class="flex items-center gap-2 mb-3">
             <el-button size="small" @click="chooseBg">选择</el-button>
             <el-button size="small" @click="clearBg">清除</el-button>
             <img v-if="bgPreview" :src="bgPreview" class="h-10" />
           </div>
+          <div class="flex items-center gap-3 mb-4">
+            <span class="text-[13px]" style="color: var(--crdb-dim)">透明度</span>
+            <el-slider v-model="form.bg_opacity" :min="0" :max="100" :step="1"
+                       style="width: 220px" @input="applyBgOpacity" />
+            <span class="text-[13px]" style="width: 36px">{{ form.bg_opacity }}</span>
+          </div>
+
+          <div class="text-[14px] mb-1">字体大小</div>
+          <div class="flex items-center gap-3 mb-4">
+            <el-slider v-model="form.font_size" :min="15" :max="30" :step="1"
+                       style="width: 220px" @input="applyFontSize" />
+            <span class="text-[13px]" style="width: 36px">{{ form.font_size }}px</span>
+          </div>
+
 
           <div class="text-[14px] mb-1">设置页壁纸</div>
           <div class="flex items-center gap-2 mb-4">
@@ -736,6 +841,18 @@ function openSwap() {
           <el-checkbox v-model="form.auto_app">开机自启动</el-checkbox>
           <el-checkbox v-model="form.auto_ui">自启动显示界面</el-checkbox>
           <el-checkbox v-model="form.tray_hide">隐藏到托盘</el-checkbox>
+
+          <div class="my-3" style="height: 1px; background: var(--crdb-line)"></div>
+
+          <div class="text-[14px] mb-1">闹钟</div>
+          <div class="flex items-center gap-3 mb-2">
+            <el-checkbox v-model="form.alarm_on">开启提醒</el-checkbox>
+            <el-time-picker v-model="form.alarm_time" format="HH:mm" value-format="HH:mm"
+                            placeholder="时间" style="width: 110px" :disabled="!form.alarm_on" />
+          </div>
+          <div class="text-[12px]" style="color: var(--crdb-dim)">
+            到点后会在侧栏弹出提醒，并发系统通知
+          </div>
         </el-tab-pane>
 
         <el-tab-pane label="网页" name="web">
@@ -776,6 +893,42 @@ function openSwap() {
 
           <div class="text-[13px] mt-4" style="color: var(--crdb-dim)">
             当前名单：{{ (form.groups || '').split('\n').filter(x => x.trim()).length }} 组
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="关于" name="about">
+          <div class="text-[15px] font-bold mb-2">CRDB v2.4</div>
+          <div class="text-[13px] mb-4" style="line-height: 1.8">
+            教室白板上用的值日公示看板。每天轮到哪一组、谁扫地、谁拖地、谁倒垃圾、明天轮到谁，
+            全自动轮换，挂在教室白板上一整学年不用管。
+          </div>
+
+          <div class="text-[14px] font-bold mb-1">仓库地址</div>
+          <div class="text-[13px] mb-4" style="color: var(--crdb-accent); word-break: break-all">
+            https://github.com/linghaoyi0318/ClassHub
+          </div>
+
+          <div class="text-[14px] font-bold mb-1">制作流程</div>
+          <div class="text-[13px] mb-4" style="line-height: 1.9">
+            <div><b>V1.0</b>　Python + tkinter 写的第一个版本。三段式白底黑字界面，六个页面
+              （劳动 / Q&A / 留言板 / 规定 / .dll / 设置），轮换、分工、人员调换已经成型。</div>
+            <div><b>V2.0</b>　换引擎重写：Electron + Vue 3 + Element Plus + Tailwind CSS，界面重做，
+              数据层沿用 V1 的 Python 后端（通过本地 HTTP 接口通信）。之后陆续加了：
+              开屏动画、罚扫名单、周三大扫除、人员调换（重写）、点阵图（20×12）、
+              背景图与透明度、深浅主题、字体大小可调、闹钟提醒、导出 / 导入 / 范本、
+              网页端（局域网只读看板）、托盘与自启动、窗口模式（窗口 / 无边框 / 全屏）。</div>
+          </div>
+
+          <div class="text-[14px] font-bold mb-1">引擎与技术</div>
+          <div class="text-[13px] mb-4" style="line-height: 1.9">
+            <div>界面层：Electron 33 + Vue 3 + Element Plus + Tailwind CSS，Vite 6 打包</div>
+            <div>数据层：Python 3，本地 HTTP 服务（127.0.0.1:8791），数据存 JSON</div>
+            <div>打包：electron-builder，产出 Windows 绿色版</div>
+            <div>网页端：Python 单独进程，可局域网 / 内网穿透访问（只读）</div>
+          </div>
+
+          <div class="text-[13px]" style="color: var(--crdb-dim)">
+            编写人员：凌豪忆　丛雨喵　｜　打包支持：大肥鱼（deepseek-v4-flash）
           </div>
         </el-tab-pane>
       </el-tabs>

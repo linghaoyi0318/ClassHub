@@ -45,17 +45,17 @@ async function remove(i) {
 
 <template>
   <div class="flex flex-col h-full">
-    <div class="text-[21px] mb-2">{{ title }}</div>
+    <div class="crdb-fs mb-2">{{ title }}</div>
     <div style="height: 1px; background: var(--crdb-line)"></div>
 
     <div class="flex-1 min-h-0 crdb-scroll py-2">
       <div v-for="(m, i) in messages" :key="i"
            class="flex items-start gap-3 py-1.5">
-        <div class="text-[21px] flex-1 break-all">{{ m }}</div>
-        <div v-if="isAdmin" class="text-[21px] cursor-pointer shrink-0"
+        <div class="crdb-fs flex-1 break-all">{{ m }}</div>
+        <div v-if="isAdmin" class="crdb-fs cursor-pointer shrink-0"
              style="color: var(--crdb-dim)" @click="remove(i)">删除</div>
       </div>
-      <div v-if="!messages.length" class="text-[21px] py-4"
+      <div v-if="!messages.length" class="crdb-fs py-4"
            style="color: var(--crdb-dim)">还没有留言</div>
     </div>
 <div style="height: 1px; background: var(--crdb-line)"></div>

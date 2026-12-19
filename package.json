@@ -1,6 +1,6 @@
 {
   "name": "crdb2",
-  "version": "2.0.0",
+  "version": "2.4.0",
   "description": "CRDB 班级值日公示系统 v2",
   "author": "CRDB",
   "main": "electron/main.js",

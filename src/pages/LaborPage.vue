@@ -23,16 +23,42 @@ const timeLine = computed(() => {
   return line
 })
 
+const gridLayers = computed(() => data.value?.grid_layers || [])
+const localLayer = ref(-1)
+const curLayer = computed(() => {
+  const arr = gridLayers.value
+  if (!arr.length) return null
+  const i = localLayer.value >= 0 ? localLayer.value : Number(data.value?.grid_layer_active ?? 0)
+  return arr[Math.min(Math.max(0, i), arr.length - 1)] || null
+})
 const gridRows = computed(() => {
+  if (curLayer.value) {
+    const ly = curLayer.value
+    return cropGrid(ly.grid || [], ly.box || { r0: 0, c0: 0, r1: 11, c1: 19 })
+  }
   const g = today.value?.grid || []
   const b = today.value?.grid_box || { r0: 0, c0: 0, r1: 11, c1: 19 }
   return cropGrid(g, b)
 })
-
 const gridCols = computed(() => (gridRows.value[0] || []).length || 1)
-
 const hasGrid = computed(() =>
   gridRows.value.some(r => r.some(c => c)))
+const hasLayers = computed(() => gridLayers.value.length > 1)
+
+function layerIndex() {
+  const arr = gridLayers.value
+  if (localLayer.value >= 0) return Math.min(localLayer.value, arr.length - 1)
+  const i = Number(data.value?.grid_layer_active ?? 0) || 0
+  return Math.min(Math.max(0, i), Math.max(0, arr.length - 1))
+}
+function stepLayer(d) {
+  const arr = gridLayers.value
+  if (arr.length < 2) return
+  let i = layerIndex() + d
+  if (i < 0) i = arr.length - 1
+  if (i >= arr.length) i = 0
+  localLayer.value = i
+}
 
 const isPenalty = computed(() => !!today.value?.is_penalty)
 
@@ -132,18 +158,18 @@ onMounted(() => {
 <template>
   <div>
     <div class="flex items-baseline gap-3 mb-1">
-      <div class="text-[21px]">{{ isPenalty ? '罚扫名单' : '今日扫地' }}</div>
+      <div class="crdb-fs">{{ isPenalty ? '罚扫名单' : '今日扫地' }}</div>
       <div v-if="!emptyReason" class="text-[13px] cursor-pointer select-none zoom-btn"
            style="color: var(--crdb-dim)" @click="open('today')">放大</div>
     </div>
-    <div class="text-[21px] mb-2">{{ timeLine }}</div>
+    <div class="crdb-fs mb-2">{{ timeLine }}</div>
     <div class="mb-3" style="height: 1px; background: var(--crdb-line)"></div>
-    <div v-if="emptyReason" class="text-[21px] py-3">{{ emptyReason }}</div>
+    <div v-if="emptyReason" class="crdb-fs py-3">{{ emptyReason }}</div>
     <template v-else-if="hasCleanup">
       <div class="mb-3">
         <div v-for="(s, i) in cleanupSecs" :key="'c' + i" class="flex items-start py-1.5">
-          <div class="text-[21px] shrink-0" style="width: 44px">{{ s.name }}：</div>
-          <div class="text-[21px] leading-relaxed">
+          <div class="crdb-fs shrink-0" style="width: 44px">{{ s.name }}：</div>
+          <div class="crdb-fs leading-relaxed">
             {{ (s.people || []).join('，') || '—' }}
           </div>
         </div>
@@ -152,8 +178,8 @@ onMounted(() => {
     <template v-else>
       <div class="mb-3">
         <div v-for="t in TASKS" :key="t" class="flex items-start py-1.5">
-          <div class="text-[21px] shrink-0" style="width: 44px">{{ t }}：</div>
-          <div class="text-[21px] leading-relaxed">
+          <div class="crdb-fs shrink-0" style="width: 44px">{{ t }}：</div>
+          <div class="crdb-fs leading-relaxed">
             {{ (today?.tasks?.[t] || []).join('，') || '—' }}
           </div>
         </div>
@@ -161,16 +187,16 @@ onMounted(() => {
     </template>
     <div class="mb-3 mt-1" style="height: 1px; background: var(--crdb-line)"></div>
     <div class="flex items-baseline gap-3">
-      <div class="text-[21px]">{{ tm?.is_penalty ? '罚扫名单' : '明日扫地' }}</div>
+      <div class="crdb-fs">{{ tm?.is_penalty ? '罚扫名单' : '明日扫地' }}</div>
       <div v-if="!tomorrowReason" class="text-[13px] cursor-pointer select-none zoom-btn"
            style="color: var(--crdb-dim)" @click="open('tomorrow')">放大</div>
     </div>
-    <div v-if="tomorrowReason" class="text-[21px] py-2">{{ tomorrowReason }}</div>
+    <div v-if="tomorrowReason" class="crdb-fs py-2">{{ tomorrowReason }}</div>
     <template v-else-if="tmHasCleanup">
       <div class="mb-3 mt-1">
         <div v-for="(s, i) in tmCleanup" :key="'tc' + i" class="flex items-start py-1.5">
-          <div class="text-[21px] shrink-0" style="width: 44px">{{ s.name }}：</div>
-          <div class="text-[21px] leading-relaxed">
+          <div class="crdb-fs shrink-0" style="width: 44px">{{ s.name }}：</div>
+          <div class="crdb-fs leading-relaxed">
             {{ (s.people || []).join('，') || '—' }}
           </div>
         </div>
@@ -179,16 +205,22 @@ onMounted(() => {
     <template v-else-if="tm?.is_penalty || tm?.group_no">
       <div class="mb-3 mt-1">
         <div v-for="t in TASKS" :key="'tm' + t" class="flex items-start py-1.5">
-          <div class="text-[21px] shrink-0" style="width: 44px">{{ t }}：</div>
-          <div class="text-[21px] leading-relaxed">
+          <div class="crdb-fs shrink-0" style="width: 44px">{{ t }}：</div>
+          <div class="crdb-fs leading-relaxed">
             {{ (tm.tasks?.[t] || []).join('，') || '—' }}
           </div>
         </div>
       </div>
     </template>
 
-    <template v-if="hasGrid">
+    <template v-if="hasGrid || hasLayers">
       <div class="mb-3" style="height: 1px; background: var(--crdb-line)"></div>
+      <div v-if="hasLayers" class="flex items-center justify-center gap-3 mb-1 text-[13px] select-none"
+           style="color: var(--crdb-dim)">
+        <span class="cursor-pointer" @click="stepLayer(-1)">‹</span>
+        <span>{{ (gridLayers[layerIndex()] || {}).name || ('图层' + (layerIndex() + 1)) }}</span>
+        <span class="cursor-pointer" @click="stepLayer(1)">›</span>
+      </div>
       <div class="flex justify-center py-2">
         <div class="grid w-full" style="max-width: 620px; gap: 1px"
              :style="{ gridTemplateColumns: `repeat(${gridCols}, minmax(0,1fr))` }">

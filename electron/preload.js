@@ -9,5 +9,6 @@ contextBridge.exposeInMainWorld('crdb', {
   applyBehavior: (opt) => ipcRenderer.invoke('apply-behavior', opt),
   backendUrl: () => ipcRenderer.invoke('backend-url'),
   quit: () => ipcRenderer.invoke('quit'),
-  dataDir: () => ipcRenderer.invoke('data-dir')
+  dataDir: () => ipcRenderer.invoke('data-dir'),
+  notify: (title, body) => ipcRenderer.invoke('notify', title, body)
 })

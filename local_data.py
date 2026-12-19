@@ -120,6 +120,11 @@ def default_data():
         "autostart_app": False,
         "autostart_ui": True,
         "tray_hide": True,
+        "font_size": 21,
+        "bg_opacity": 100,
+        "alarm": {"enabled": False, "time": "17:30"},
+        "grid_layers": [],
+        "grid_layer_active": 0,
         "ui_theme": "dark",
         "bg_image": "",
         "web_pw": WEB_PW_DEFAULT,
@@ -199,7 +204,40 @@ def _migrate(d):
 
     if d.get("win_mode") not in ("window", "borderless", "fullscreen"):
         d["win_mode"] = "fullscreen"
-
+    try:
+        fs = int(d.get("font_size", 21))
+    except Exception:
+        fs = 21
+    d["font_size"] = max(15, min(30, fs))
+    try:
+        op = int(d.get("bg_opacity", 100))
+    except Exception:
+        op = 100
+    d["bg_opacity"] = max(0, min(100, op))
+    al = d.get("alarm")
+    if not isinstance(al, dict):
+        al = {"enabled": False, "time": "17:30"}
+    al.setdefault("enabled", False)
+    al.setdefault("time", "17:30")
+    d["alarm"] = al
+    if not isinstance(d.get("grid_layers"), list):
+        d["grid_layers"] = []
+    if d.get("grid_layers"):
+        n = len(d["grid_layers"])
+        ai = d.get("grid_layer_active", 0)
+        try:
+            ai = int(ai)
+        except Exception:
+            ai = 0
+        if ai < 0 or ai >= n:
+            ai = 0
+        d["grid_layer_active"] = ai
+        cur = d["grid_layers"][ai]
+        if isinstance(cur, dict):
+            if isinstance(cur.get("grid"), list):
+                d["grid"] = cur["grid"]
+            if isinstance(cur.get("box"), dict):
+                d["grid_box"] = cur["box"]
     return d
 
 

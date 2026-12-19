@@ -40,6 +40,34 @@ function tick() {
   const d = new Date()
   const p = n => String(n).padStart(2, '0')
   clock.value = `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+  checkAlarm(d)
+}
+
+const alarmOn = ref(false)
+let alarmLastKey = ''
+
+function checkAlarm(d) {
+  const al = data.value?.alarm
+  if (!al || !al.enabled) return
+  const t = String(al.time || '')
+  if (t.length < 5) return
+  const hh = t.slice(0, 2)
+  const mm = t.slice(3, 5)
+  const now = p2(d.getHours()) + ':' + p2(d.getMinutes())
+  const key = d.toDateString() + ' ' + hh + ':' + mm
+  if (now !== hh + ':' + mm) return
+  if (alarmLastKey === key) return
+  alarmLastKey = key
+  alarmOn.value = true
+  if (window.crdb && window.crdb.notify) {
+    window.crdb.notify('该扫地了', '现在到 ' + hh + ':' + mm + '，请值日同学去打扫卫生')
+  }
+}
+
+function p2(n) { return String(n).padStart(2, '0') }
+
+function dismissAlarm() {
+  alarmOn.value = false
 }
 
 async function loadAll(retry = 6) {
@@ -89,9 +117,21 @@ const bgStyle = computed(() => {
     backgroundImage: `url("${bg.value}")`,
     backgroundSize: 'cover',
     backgroundPosition: 'center',
-    backgroundRepeat: 'no-repeat'
+    backgroundRepeat: 'no-repeat',
+    opacity: (Number(data.value?.bg_opacity ?? 100) || 0) / 100
   }
 })
+
+const rootStyle = computed(() => ({}))
+
+watch(
+  () => data.value?.font_size,
+  (v) => {
+    const fs = Number(v ?? 21) || 21
+    document.documentElement.style.setProperty('--crdb-font-size', fs + 'px')
+  },
+  { immediate: true }
+)
 
 provide('crdb', { data, today, messages, isAdmin, refreshToday, loadAll, loadBg, api })
 
@@ -138,7 +178,8 @@ async function exitApp() {
 </script>
 
 <template>
-  <div class="flex flex-col h-full relative crdb-root" :class="{ 'has-bg': !!bg }" :style="[bgStyle]">
+  <div class="flex flex-col h-full relative crdb-root" :class="{ 'has-bg': !!bg }" :style="[rootStyle]">
+    <div v-if="bg" class="crdb-bg-layer" :style="[bgStyle]"></div>
     <div class="flex flex-col h-full relative crdb-veil">
       <div class="drag-region px-7 pt-5 pb-3 shrink-0">
       <div class="text-[26px] font-bold" style="color: var(--crdb-text)">
@@ -179,6 +220,12 @@ async function exitApp() {
       <div class="shrink-0" style="width: 1px; background: var(--crdb-line)"></div>
 
       <div class="shrink-0 pl-5 pr-7 crdb-scroll" style="width: 220px">
+        <div v-if="alarmOn" class="alarm-box mb-3">
+          <div class="text-[15px] font-bold">该扫地了</div>
+          <div class="text-[13px] mt-1">请值日同学去打扫卫生</div>
+          <div class="text-[13px] mt-2 cursor-pointer select-none"
+               style="text-decoration: underline" @click="dismissAlarm">知道了</div>
+        </div>
         <div class="text-[14px]" style="color: var(--crdb-dim)">
           {{ data?.ui_text?.label_time || '当前时间' }}
         </div>
@@ -203,7 +250,7 @@ async function exitApp() {
     </div>
 
     <div class="absolute bottom-1.5 right-3 text-[12px] select-none pointer-events-none"
-         style="color: var(--crdb-dim)">V2.0</div>
+         style="color: var(--crdb-dim)">V2.4</div>
 
     <transition name="page-splash">
       <div v-if="splashOn" class="page-splash">
@@ -221,11 +268,24 @@ async function exitApp() {
 .crdb-root {
   background-color: var(--crdb-bg);
 }
+.alarm-box {
+  border: 1px solid #c0392b;
+  border-radius: 4px;
+  padding: 8px 10px;
+  background: rgba(192, 57, 43, 0.14);
+  color: var(--crdb-text);
+}
 .crdb-root.has-bg {
   background-color: transparent;
 }
+.crdb-bg-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
 .crdb-veil {
   background: transparent;
+  z-index: 1;
 }
 .crdb-root.has-bg .crdb-veil {
   background: rgba(0, 0, 0, 0.35);
