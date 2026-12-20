@@ -16,7 +16,7 @@ try:
 except Exception:
     HAS_PIL = False
 
-APP_VERSION = "2.4.0"
+APP_VERSION = "2.5.0"
 CRDB1_DIR_KEY = "crdb1_backup"
 
 
@@ -37,6 +37,53 @@ def send_json(handler, obj, code=200):
     handler.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
     handler.end_headers()
     handler.wfile.write(raw)
+
+
+REPO = "linghaoyi0318/ClassHub"
+
+
+def _ver_tuple(v):
+    out = []
+    for x in str(v or "").strip().lstrip("vV").split("."):
+        try:
+            out.append(int(x))
+        except Exception:
+            out.append(0)
+    while len(out) < 3:
+        out.append(0)
+    return tuple(out[:3])
+
+
+def check_update():
+    import urllib.request
+    info = {"ok": False, "current": APP_VERSION, "latest": "",
+            "has_update": False, "url": "", "notes": "", "asset": ""}
+    try:
+        req = urllib.request.Request(
+            "https://api.github.com/repos/%s/releases/latest" % REPO,
+            headers={"User-Agent": "CRDB/" + APP_VERSION,
+                     "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            obj = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception as e:
+        # 还没发过 Release 时是 404，不算错误
+        if "404" in str(e):
+            info["ok"] = True
+            return info
+        info["error"] = str(e)
+        return info
+    tag = str(obj.get("tag_name") or "")
+    info["latest"] = tag
+    info["url"] = str(obj.get("html_url") or "")
+    info["notes"] = str(obj.get("body") or "")
+    for a in (obj.get("assets") or []):
+        nm = str(a.get("name") or "")
+        if nm.lower().endswith(".zip"):
+            info["asset"] = str(a.get("browser_download_url") or "")
+            break
+    info["has_update"] = _ver_tuple(tag) > _ver_tuple(APP_VERSION)
+    info["ok"] = True
+    return info
 
 
 def day_view(data, day):
@@ -201,6 +248,10 @@ class Handler(BaseHTTPRequestHandler):
             send_json(self, {"code": LD.DEFAULT_RULE_CODE})
             return
 
+        if p == "/api/check_update":
+            send_json(self, check_update())
+            return
+
         send_json(self, {"error": "not found"}, 404)
 
     # ---------- POST ----------
@@ -212,6 +263,24 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/login":
             pw = str(body.get("password") or "")
             send_json(self, {"ok": LD.check_admin(pw)})
+            return
+
+        if p == "/api/set_password":
+            pw = str(body.get("password") or "")
+            if not pw:
+                send_json(self, {"ok": False, "error": "密码不能为空"})
+                return
+            d = LD.load_data()
+            d["admin_hash"] = LD.hash_pw(pw)
+            LD.save_data(d)
+            send_json(self, {"ok": True})
+            return
+
+        if p == "/api/onboarded":
+            d = LD.load_data()
+            d["onboarded"] = True
+            LD.save_data(d)
+            send_json(self, {"ok": True})
             return
 
         if p == "/api/save":

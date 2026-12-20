@@ -8,6 +8,7 @@ import BoardPage from './pages/BoardPage.vue'
 import RulesPage from './pages/RulesPage.vue'
 import AboutPage from './pages/AboutPage.vue'
 import SettingsPage from './pages/SettingsPage.vue'
+import GuideModal from './components/GuideModal.vue'
 
 const loading = ref(true)
 const data = ref(null)
@@ -138,7 +139,11 @@ watch(
   { immediate: true }
 )
 
-provide('crdb', { data, today, messages, isAdmin, refreshToday, loadAll, loadBg, api })
+const guideTab = ref('')
+const guideTabOn = ref(false)
+
+provide('crdb', { data, today, messages, isAdmin, refreshToday, loadAll, loadBg, api,
+  guideTab, guideTabOn })
 
 watch(isDark, applyTheme)
 
@@ -148,6 +153,10 @@ onMounted(async () => {
   await loadAll()
   await loadBg()
   applyTheme()
+  await checkUpdateOnce()
+  if (modal.value !== 'update' && data.value && !data.value.onboarded) {
+    modal.value = 'guide'
+  }
   setInterval(refreshToday, 30000)
   if (window.crdb && window.crdb.applyBehavior) {
     window.crdb.applyBehavior({ className: data.value?.class_name })
@@ -163,6 +172,120 @@ onMounted(async () => {
 
 const splashOn = ref(false)
 let splashTimer = null
+
+// 启动检查更新 / 首次引导
+const modal = ref('')        // '' | 'update' | 'guide'
+const updateInfo = ref({})
+const guideStep = ref('')    // '' | 'tour' | 'pw' | 'pw2' | 'done'
+const guideTip = ref('')
+const guideLock = ref(false)
+const guidePw = ref('')
+const guidePw2 = ref('')
+const guideBusy = ref(false)
+const guideMsg = ref('')
+
+async function checkUpdateOnce() {
+  try {
+    const info = await api.checkUpdate()
+    if (info && info.ok && info.has_update) {
+      updateInfo.value = info
+      modal.value = 'update'
+      return true
+    }
+  } catch (e) { /* 静默 */ }
+  return false
+}
+
+function afterUpdateClose() {
+  modal.value = ''
+  if (data.value && !data.value.onboarded) {
+    modal.value = 'guide'
+  }
+}
+
+const GUIDE_PAGES = ['qa', 'board', 'rules', 'settings', 'about']
+const GUIDE_TABS = ['basic', 'text', 'rule', 'rot', 'penalty', 'cleanup',
+  'faq', 'rules', 'grid', 'win', 'web']
+
+let guideTimers = []
+
+function clearGuideTimers() {
+  for (const t of guideTimers) clearTimeout(t)
+  guideTimers = []
+}
+
+async function startGuide() {
+  clearGuideTimers()
+  modal.value = ''
+  guideLock.value = true
+  current.value = 'labor'
+  guideTip.value = '这里是劳动页，显示今天该谁打扫、扫拖倒的分工'
+  guideTimers.push(setTimeout(() => {
+    guideTip.value = ''
+    guideTimers.push(setTimeout(async () => {
+      for (const pg of GUIDE_PAGES) {
+        current.value = pg
+        await new Promise(r => setTimeout(r, 500))
+      }
+      current.value = 'settings'
+      guideTip.value = '设置页要先输入密码，密码设好就能改名单、规则、背景图等'
+      setTimeout(() => { guideTip.value = '' }, 1500)
+      guideTimers.push(setTimeout(() => {
+        guideLock.value = false
+        guideStep.value = 'pw'
+        guideModal.value = true
+      }, 1500))
+    }, 500))
+  }, 2000))
+}
+
+const guideModal = ref(false)
+
+function guideNextPw() {
+  guideMsg.value = ''
+  guideStep.value = 'pw2'
+}
+
+async function guideSetPw() {
+  if (!guidePw.value) { guideMsg.value = '密码不能为空'; return }
+  if (guidePw2.value !== guidePw.value) { guideMsg.value = '两次不一致'; return }
+  guideBusy.value = true
+  try {
+    const r = await api.setPassword(guidePw.value)
+    if (r.ok) {
+      isAdmin.value = true
+      guideStep.value = 'tabs'
+      guideModal.value = false
+      guideLock.value = true
+      current.value = 'settings'
+      guideTabOn.value = true
+      for (const tb of GUIDE_TABS) {
+        guideTab.value = tb
+        await new Promise(res => setTimeout(res, 500))
+      }
+      guideTab.value = 'basic'
+      guideTabOn.value = false
+      guideLock.value = false
+      guideStep.value = 'done'
+      guideModal.value = true
+    } else {
+      guideMsg.value = r.error || '保存失败'
+    }
+  } catch (e) {
+    guideMsg.value = e.message
+  } finally {
+    guideBusy.value = false
+  }
+}
+
+async function guideFinish() {
+  try { await api.setOnboarded() } catch (e) { /* 静默 */ }
+  guideModal.value = false
+  guideStep.value = ''
+  guideLock.value = false
+  current.value = 'settings'
+  await loadAll()
+}
 
 function playSplash(ms) {
   splashOn.value = true
@@ -261,8 +384,53 @@ async function exitApp() {
       </div>
     </div>
 
-    <div class="absolute bottom-1.5 right-3 text-[12px] select-none pointer-events-none"
-         style="color: var(--crdb-dim)">V2.4</div>
+      <div class="absolute bottom-1.5 right-3 text-[12px] select-none pointer-events-none"
+           style="color: var(--crdb-dim)">V2.5</div>
+
+    <div v-if="guideLock" class="guide-block"></div>
+    <div v-if="guideTip" class="guide-tip-line">{{ guideTip }}</div>
+
+    <GuideModal v-if="modal === 'update'" mode="update" :info="updateInfo"
+                @close="afterUpdateClose" />
+    <GuideModal v-if="modal === 'guide'" mode="guide" @start-guide="startGuide"
+                @close="afterUpdateClose" />
+
+    <div v-if="guideModal" class="guide-mask">
+      <div class="guide-box">
+        <template v-if="guideStep === 'pw'">
+          <div class="guide-title">设置一个密码</div>
+          <div class="guide-body">
+            <div>这个密码用来进入设置页，可以随便设，记得住就行。</div>
+            <input class="ginput" v-model="guidePw" type="password" placeholder="输入密码" />
+            <div v-if="guideMsg" class="guide-tip">{{ guideMsg }}</div>
+          </div>
+          <div class="guide-actions">
+            <button class="gbtn primary" :disabled="!guidePw" @click="guideNextPw">下一步</button>
+          </div>
+        </template>
+        <template v-else-if="guideStep === 'pw2'">
+          <div class="guide-title">再输入一次</div>
+          <div class="guide-body">
+            <input class="ginput" v-model="guidePw2" type="password" placeholder="确认密码" />
+            <div v-if="guideMsg" class="guide-tip">{{ guideMsg }}</div>
+          </div>
+          <div class="guide-actions">
+            <button class="gbtn" @click="guideStep = 'pw'">上一步</button>
+            <button class="gbtn primary" :disabled="!guidePw2" :loading="guideBusy"
+                    @click="guideSetPw">确认</button>
+          </div>
+        </template>
+        <template v-else>
+          <div class="guide-title">引导结束</div>
+          <div class="guide-body">
+            <div>密码设好了。接下来在设置里创建一份范本，按范本填写就可以开始用了。</div>
+          </div>
+          <div class="guide-actions">
+            <button class="gbtn primary" @click="guideFinish">进入设置</button>
+          </div>
+        </template>
+      </div>
+    </div>
 
     <transition name="page-splash">
       <div v-if="splashOn" class="page-splash">
@@ -339,6 +507,87 @@ html:not(.dark) .crdb-root.has-bg .crdb-veil {
 @keyframes page-spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+.guide-block {
+  position: absolute;
+  inset: 0;
+  z-index: 99980;
+  background: transparent;
+}
+.guide-tip-line {
+  position: absolute;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  z-index: 99981;
+  padding: 6px 14px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 14px;
+  pointer-events: none;
+}
+.guide-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.guide-box {
+  width: 460px;
+  border-radius: 8px;
+  padding: 22px 24px;
+  background: #15181e;
+  border: 1px solid #2a2f38;
+  color: #e6e6e6;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.guide-title {
+  font-size: 18px;
+  margin-bottom: 10px;
+}
+.guide-tip {
+  margin-top: 8px;
+  color: #9aa0a8;
+  font-size: 13px;
+}
+.guide-actions {
+  margin-top: 18px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.gbtn {
+  padding: 6px 16px;
+  border-radius: 4px;
+  border: 1px solid #343a44;
+  background: transparent;
+  color: #e6e6e6;
+  cursor: pointer;
+  font-size: 14px;
+}
+.gbtn.primary {
+  background: #2f7bd8;
+  border-color: #2f7bd8;
+  color: #fff;
+}
+.gbtn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ginput {
+  margin-top: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 4px;
+  border: 1px solid #343a44;
+  background: #0f1115;
+  color: #e6e6e6;
+  font-size: 15px;
 }
 .page-splash-enter-active,
 .page-splash-leave-active {

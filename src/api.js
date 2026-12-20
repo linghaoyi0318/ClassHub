@@ -40,7 +40,10 @@ export const api = {
   getSettingsBg: () => req('/api/settings_background?t=' + Date.now()),
   getRuleDefault: () => req('/api/rule_default'),
 
+  checkUpdate: () => req('/api/check_update'),
   login: (password) => post('/api/login', { password }),
+  setPassword: (password) => post('/api/set_password', { password }),
+  setOnboarded: () => post('/api/onboarded'),
   save: (data) => post('/api/save', { data }),
   ruleCheck: (code) => post('/api/rule_check', { code }),
   swap: (a, b, date) => post('/api/swap', { a, b, date }),

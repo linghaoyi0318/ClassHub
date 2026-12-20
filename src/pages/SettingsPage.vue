@@ -5,7 +5,7 @@ import { api, pickAndSaveImage, setWindowMode, setAutoStart } from '../api'
 import GridEditor from '../components/GridEditor.vue'
 import SwapDialog from '../components/SwapDialog.vue'
 
-const { data, today, isAdmin, loadAll, refreshToday, loadBg } = inject('crdb')
+const { data, today, isAdmin, loadAll, refreshToday, loadBg, guideTab, guideTabOn } = inject('crdb')
 const emit = defineEmits(['saved'])
 
 const pw = ref('')
@@ -316,6 +316,9 @@ function logout() {
   isAdmin.value = false
   pw.value = ''
 }
+
+watch(guideTab, v => { if (v) tab.value = v })
+watch(guideTabOn, v => { if (v) tab.value = 'basic' })
 
 watch(data, () => { if (isAdmin.value) fill() })
 watch(isAdmin, v => { if (v) fill() })

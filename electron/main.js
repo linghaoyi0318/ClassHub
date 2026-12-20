@@ -142,13 +142,45 @@ function startBackend(cb) {
   })
 }
 
+function killByPort() {
+  // 老版本留下的后端还占着 8791，新版本启动时打不通，退出时顺手清掉
+  if (process.platform !== 'win32') return
+  try {
+    const out = require('child_process').execFileSync(
+      'netstat', ['-ano', '-p', 'TCP'],
+      { encoding: 'utf8', windowsHide: true, timeout: 5000 }
+    )
+    const pids = new Set()
+    for (const line of out.split(/\r?\n/)) {
+      if (!line.includes(':' + BACKEND_PORT)) continue
+      const m = line.trim().split(/\s+/)
+      const pid = parseInt(m[m.length - 1], 10)
+      if (pid > 0 && pid !== process.pid) pids.add(pid)
+    }
+    for (const pid of pids) {
+      try {
+        require('child_process').execFileSync('taskkill',
+          ['/F', '/T', '/PID', String(pid)],
+          { stdio: 'ignore', windowsHide: true, timeout: 5000 })
+      } catch (e) { /* 已经退了 */ }
+    }
+  } catch (e) { /* 查不到就算了 */ }
+}
+
 function stopBackend() {
   if (backendProc) {
     try {
-      backendProc.kill()
+      if (process.platform === 'win32') {
+        require('child_process').execFileSync('taskkill',
+          ['/F', '/T', '/PID', String(backendProc.pid)],
+          { stdio: 'ignore', windowsHide: true, timeout: 5000 })
+      } else {
+        backendProc.kill()
+      }
     } catch (e) { /* ignore */ }
     backendProc = null
   }
+  killByPort()
 }
 
 // ---------- 窗口 ----------
@@ -407,6 +439,15 @@ ipcMain.handle('set-autostart', async (e, enable, withUi) => {
 
 ipcMain.handle('quit', async () => {
   quitting = true
+  stopBackend()
+  if (tray) {
+    try { tray.destroy() } catch (e) { /* ignore */ }
+    tray = null
+  }
+  if (mainWindow) {
+    try { mainWindow.destroy() } catch (e) { /* ignore */ }
+    mainWindow = null
+  }
   app.quit()
   return true
 })

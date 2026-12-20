@@ -47,14 +47,14 @@ def _blank_grid():
 def seed_rotation():
     return {
         "groups": [
-            ["A1", "A2", "A3", "A4", "A5", "A6"],
-            ["B1", "B2", "B3", "B4", "B5"],
-            ["C1", "C2", "C3", "C4", "C5", "C6"],
-            ["D1", "D2", "D3", "D4", "D5"],
-            ["E1", "E2", "E3", "E4", "E5", "E6"],
-            ["F1", "F2", "F3", "F4", "F5", "F6"],
-            ["G1", "G2", "G3", "G4", "G5", "G6"],
-            ["H1", "H2", "H3", "H4", "H5"],
+            ["A1", "A2", "A3", "A4", "A5"],
+            ["B1", "B2", "B3", "B4"],
+            ["C1", "C2", "C3", "C4", "C5"],
+            ["D1", "D2", "D3", "D4"],
+            ["E1", "E2", "E3", "E4", "E5"],
+            ["F1", "F2", "F3", "F4"],
+            ["G1", "G2", "G3", "G4", "G5"],
+            ["H1", "H2", "H3", "H4"],
         ],
         "base_date": "2026-12-12",
         "base_index": 1,
@@ -122,15 +122,23 @@ def default_data():
         "tray_hide": True,
         "font_size": 21,
         "bg_opacity": 100,
-        "alarms": [],
+        "alarm": {"enabled": False, "time": "17:30"},
         "grid_layers": [],
         "grid_layer_active": 0,
         "ui_theme": "dark",
         "bg_image": "",
         "web_pw": WEB_PW_DEFAULT,
         "web_port": 8080,
-        "faq": [],
-        "rules": [],
+        "faq": [
+            {"q": "值日怎么排的？", "a": "按组轮换，每天一组，周日休息。周三下午另外安排大扫除。"},
+            {"q": "临时有事怎么办？", "a": "找当天的同学在设置里做一次「人员调换」，只对当天有效。"}
+        ],
+        "rules": [
+            {"q": "打扫时间", "a": "7:15-7:25、12:10-12:20、17:40-17:45，检查时间 17:45。"},
+            {"q": "打扫要求", "a": "地面扫干净、拖干净，垃圾倒掉，桌椅摆整齐。"}
+        ],
+        "onboarded": False,
+        "admin_hash": ""
     }
 
 
@@ -138,6 +146,9 @@ def _migrate(d):
     base = default_data()
     for k, v in base.items():
         d.setdefault(k, v)
+    if not isinstance(d.get("admin_hash"), str):
+        d["admin_hash"] = ""
+    d["onboarded"] = bool(d.get("onboarded"))
 
     if not isinstance(d.get("ui_text"), dict):
         d["ui_text"] = dict(base["ui_text"])
@@ -215,20 +226,11 @@ def _migrate(d):
         op = 100
     d["bg_opacity"] = max(0, min(100, op))
     al = d.get("alarm")
-    if isinstance(al, dict):
-        d.setdefault("alarms", [])
-        if al.get("enabled") or al.get("time"):
-            d["alarms"].insert(0, {"enabled": bool(al.get("enabled")),
-                                   "time": str(al.get("time") or "17:30")})
-        d.pop("alarm", None)
-    if not isinstance(d.get("alarms"), list):
-        d["alarms"] = []
-    out = []
-    for a in d["alarms"]:
-        if isinstance(a, dict) and a.get("time"):
-            out.append({"enabled": bool(a.get("enabled", True)),
-                        "time": str(a["time"])})
-    d["alarms"] = out
+    if not isinstance(al, dict):
+        al = {"enabled": False, "time": "17:30"}
+    al.setdefault("enabled", False)
+    al.setdefault("time", "17:30")
+    d["alarm"] = al
     if not isinstance(d.get("grid_layers"), list):
         d["grid_layers"] = []
     if d.get("grid_layers"):
@@ -314,8 +316,16 @@ def save_msgs(lines):
         pass
 
 
+def hash_pw(pw):
+    return hashlib.sha256((ADMIN_SALT + str(pw)).encode("utf-8")).hexdigest()
+
+
 def check_admin(pw):
-    return hashlib.sha256((ADMIN_SALT + pw).encode("utf-8")).hexdigest() == ADMIN_HASH
+    d = load_data()
+    h = str(d.get("admin_hash") or "") or ADMIN_HASH
+    if not h:
+        return False
+    return hash_pw(pw) == h
 
 
 def check_web(pw):
