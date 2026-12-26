@@ -85,6 +85,16 @@ DEFAULT_RULE_CODE = '''def split(members):
 '''
 
 
+_DEBUG_DAY = None
+
+
+def debug_today():
+    # 调试用：模拟今天
+    if _DEBUG_DAY:
+        return _DEBUG_DAY
+    return datetime.date.today()
+
+
 CLEANUP_SEED = [{'group': '1组', 'tasks': [{'task': '教室扫地（要扫座位）', 'members': [['B1', 'B2', 'B3', 'B4'], ['B5', 'B6', 'B7', 'B8'], ['B9', 'B10', 'B11', 'B12']]}, {'task': '教室拖地', 'members': [['B13', 'B14', 'B15'], ['B16', 'B17', 'B18'], ['B19', 'B20', 'B21']]}]}, {'group': '2组', 'tasks': [{'task': '清理桌椅1、2、3/4列垃圾并摆放整齐', 'members': [['B22'], ['B23'], ['B24']]}, {'task': '清理桌椅5、6、7、8列垃圾并摆放整齐', 'members': [['B25'], ['B26'], ['B27']]}]}, {'group': '3组', 'tasks': [{'task': '讲桌（抹擦、摆放）', 'members': [['B28'], ['B29'], ['B30']]}, {'task': '饮水机（湿擦）、多媒体（干擦）', 'members': [['B31'], ['B32'], ['B33']]}]}, {'group': '4组', 'tasks': [{'task': '黑板（湿擦+干擦）', 'members': [['B34'], ['B35'], ['B36']]}, {'task': '窗台、窗槽（整洁无灰尘、整齐摆放物品）', 'members': [['B37', 'B38'], ['B39', 'B40'], ['B41', 'B42']]}]}, {'group': '5组', 'tasks': [{'task': '倒垃圾，卫生角整齐摆放工具', 'members': [['B43'], ['B44'], ['B45']]}]}]
 
 
@@ -131,7 +141,7 @@ def default_data():
         "ui_theme": "dark",
         "bg_image": "",
         "web_pw": WEB_PW_DEFAULT,
-        "web_port": 8080,
+        "web_port": 25565,
         "faq": [
             {"q": "值日怎么排的？", "a": "按组轮换，每天一组，周日休息。周三下午另外安排大扫除。"},
             {"q": "临时有事怎么办？", "a": "找当天的同学在设置里做一次「人员调换」，只对当天有效。"}
@@ -141,6 +151,7 @@ def default_data():
             {"q": "打扫要求", "a": "地面扫干净、拖干净，垃圾倒掉，桌椅摆整齐。"}
         ],
         "onboarded": False,
+        "debug_token": "",
         "admin_hash": ""
     }
 
@@ -152,6 +163,11 @@ def _migrate(d):
     if not isinstance(d.get("admin_hash"), str):
         d["admin_hash"] = ""
     d["onboarded"] = bool(d.get("onboarded"))
+    try:
+        if int(d.get("web_port") or 0) == 8080:
+            d["web_port"] = 25565
+    except Exception:
+        d["web_port"] = 25565
 
     if not isinstance(d.get("ui_text"), dict):
         d["ui_text"] = dict(base["ui_text"])
@@ -427,6 +443,20 @@ def split_tasks(members, code=None):
         return env2["split"](list(members))
 
 
+def split_seed(day, idx):
+    # 同一天同一组 → 同一个种子；换天、换组就变
+    raw = "%s|%s" % (day.isoformat(), idx)
+    return int(hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12], 16)
+
+
+def shuffled_members(members, day=None, idx=0):
+    import random
+    ms = list(members)
+    rnd = random.Random(split_seed(day or datetime.date.today(), idx))
+    rnd.shuffle(ms)
+    return ms
+
+
 def today_tasks(rot, day=None, penalties=None):
     day = day or datetime.date.today()
     idx = today_group_index(rot, day, penalties)
@@ -434,7 +464,7 @@ def today_tasks(rot, day=None, penalties=None):
         return None, [], {"扫": [], "拖": [], "倒": []}
     groups = rot.get("groups", [])
     members = list(groups[idx])
-    t = split_tasks(members)
+    t = split_tasks(shuffled_members(members, day, idx))
     return idx, members, t
 
 

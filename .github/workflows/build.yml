@@ -40,6 +40,11 @@ jobs:
       - name: Build Electron app
         run: npx electron-builder --win --x64 --publish never
 
+      - name: Build debug exe
+        shell: pwsh
+        run: |
+          pyinstaller --onefile --noconsole --name CRDB-Debug --workpath build_dbg --distpath release\win-unpacked crdb_debug.py
+
       - name: Zip win-unpacked
         shell: pwsh
         run: Compress-Archive -Path release\win-unpacked\* -DestinationPath CRDB2-win.zip -Force

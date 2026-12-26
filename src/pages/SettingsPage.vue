@@ -15,6 +15,24 @@ const tab = ref('basic')
 const ruleMsg = ref('')
 const swapVisible = ref(false)
 const debugVisible = ref(false)
+const debugToken = ref('')
+const debugPairBusy = ref(false)
+async function doPair() {
+  debugPairBusy.value = true
+  try {
+    const r = await api.debugPair()
+    if (r && r.ok) {
+      debugToken.value = r.token
+      debugVisible.value = true
+    } else {
+      ElMessage.error('配对失败')
+    }
+  } catch (e) {
+    ElMessage.error('配对失败: ' + (e && e.message || e))
+  } finally {
+    debugPairBusy.value = false
+  }
+}
 const bgPreview = ref('')
 const setBgPreview = ref('')
 
@@ -318,6 +336,18 @@ function fill() {
 }
 
 const upBusy = ref(false)
+const frpBusy = ref(false)
+const frpInfo = ref(null)
+async function refreshFrp() {
+  frpBusy.value = true
+  try {
+    if (window.crdb && window.crdb.frpInfo) {
+      frpInfo.value = await window.crdb.frpInfo()
+    }
+  } catch (e) { /* ignore */ } finally {
+    frpBusy.value = false
+  }
+}
 const upInfo = ref(null)
 async function doCheckUpdate() {
   upBusy.value = true
@@ -702,11 +732,13 @@ function openSwap() {
         <div class="text-[17px] mb-3">输入密码</div>
         <el-input v-model="pw" type="password" show-password
                   @keyup.enter="login" />
-        <el-button type="primary" class="w-full mt-3" :loading="busy"
-                   @click="login">确认</el-button>
-        <el-button class="w-full mt-2" :loading="upBusy" @click="doCheckUpdate">
-          检查更新
-        </el-button>
+        <div class="flex flex-col gap-2 mt-3">
+          <el-button type="primary" style="width: 100%; margin: 0" :loading="busy"
+                     @click="login">确认</el-button>
+          <el-button style="width: 100%; margin: 0" :loading="upBusy" @click="doCheckUpdate">
+            检查更新
+          </el-button>
+        </div>
         <div v-if="upInfo" class="text-[13px] mt-2" style="color: var(--crdb-dim)">
           <template v-if="upInfo.ok">
             <div v-if="upInfo.has_update">发现新版本 {{ upInfo.latest }}（当前 {{ upInfo.current }}）</div>
@@ -742,7 +774,7 @@ function openSwap() {
         <div class="text-[21px] font-bold">编辑</div>
         <div class="flex-1"></div>
         <el-button size="small" @click="openSwap">人员调换</el-button>
-        <el-button size="small" @click="debugVisible = true">调试</el-button>
+        <el-button size="small" @click="doPair">调试</el-button>
         <el-button size="small" @click="logout">退出</el-button>
         <el-button size="small" type="primary" :loading="busy"
                    @click="save">保存</el-button>
@@ -998,12 +1030,22 @@ function openSwap() {
               <el-input-number v-model="form.web_port" :min="1024" :max="65535" />
             </div>
           </div>
+          <div class="mt-3 text-[13px]">
+            <div class="flex items-center gap-2">
+              <span style="color: var(--crdb-dim)">内网穿透</span>
+              <el-button size="small" :loading="frpBusy" @click="refreshFrp">刷新状态</el-button>
+            </div>
+            <div v-if="frpInfo" class="mt-1">
+              <div>{{ frpInfo.ok ? '已启动' : frpInfo.msg }}</div>
+              <div v-if="frpInfo.ok && frpInfo.addr">地址：{{ frpInfo.addr }}:{{ frpInfo.port }}</div>
+            </div>
+          </div>
         </el-tab-pane>
 
               </el-tabs>
 
       <SwapDialog v-model="swapVisible" @done="refreshToday" />
-    <DebugDialog v-model="debugVisible" />
+    <DebugDialog v-model="debugVisible" :token="debugToken" />
       </div>
       </div>
     </div>

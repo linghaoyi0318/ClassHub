@@ -169,29 +169,82 @@ function killByPort() {
   } catch (e) { /* 查不到就算了 */ }
 }
 
+const FRP_TOKEN = '09obt2awsar9v9ybspix6be0ybxhz8k3'
+const FRP_API = 'https://api.natfrp.com'
+const FRP_API_TIMEOUT = 12000
+
 function frpDir() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'frp')
   return path.join(__dirname, '..', 'frp')
 }
-function frpCandidates() {
-  const d = frpDir()
-  const out = []
-  const exe = path.join(d, 'frpc.exe')
-  const cfg1 = path.join(d, 'frpc.toml')
-  const cfg2 = path.join(d, 'frpc.ini')
-  if (fs.existsSync(exe)) {
-    if (fs.existsSync(cfg1)) out.push({ exe, cfg: cfg1 })
-    else if (fs.existsSync(cfg2)) out.push({ exe, cfg: cfg2 })
-  }
-  return out
+function frpExe() {
+  const exe = path.join(frpDir(), 'frpc.exe')
+  return fs.existsSync(exe) ? exe : null
 }
-function startFrp() {
-  const c = frpCandidates()[0]
-  if (!c) return
+
+async function frpFetchJson(url) {
+  return new Promise((resolve) => {
+    const https = require('https')
+    const req = https.get(url, { timeout: FRP_API_TIMEOUT }, (res) => {
+      let buf = ''
+      res.setEncoding('utf8')
+      res.on('data', c => { buf += c })
+      res.on('end', () => {
+        try { resolve(JSON.parse(buf)) } catch (e) { resolve(null) }
+      })
+    })
+    req.on('timeout', () => { req.destroy(); resolve(null) })
+    req.on('error', () => resolve(null))
+  })
+}
+
+async function buildFrpConfig() {
+  const tag = '?token=' + encodeURIComponent(FRP_TOKEN)
+  const tunnels = await frpFetchJson(FRP_API + '/v4/tunnels' + tag)
+  if (!Array.isArray(tunnels) || !tunnels.length) return null
+  const nodes = await frpFetchJson(FRP_API + '/v4/nodes' + tag)
+  if (!nodes) return null
+  const wanted = tunnels.filter(t => t.online !== false || t.status === 1)
+  const use = wanted.length ? wanted : tunnels
+  const lines = []
+  const first = use[0]
+  const node = nodes[String(first.node)] || {}
+  const host = node.host || 'frp-put.com'
+  lines.push('serverAddr = "' + host + '"')
+  lines.push('serverPort = 7000')
+  lines.push('auth.method = "token"')
+  lines.push('auth.token = "' + FRP_TOKEN + '"')
+  lines.push('log.level = "info"')
+  lines.push('log.maxDays = 1')
+  for (const t of use) {
+    lines.push('')
+    lines.push('[[proxies]]')
+    lines.push('name = "' + String(t.name || ('tunnel' + t.id)).replace(/"/g, '') + '"')
+    lines.push('type = "' + String(t.type || 'tcp') + '"')
+    lines.push('localIP = "' + String(t.local_ip || '127.0.0.1') + '"')
+    lines.push('localPort = ' + Number(t.local_port || 0))
+    if (t.remote) lines.push('remotePort = ' + Number(t.remote))
+  }
+  return lines.join('\n') + '\n'
+}
+
+let frpStatus = { ok: false, msg: '', addr: '', port: 0, tunnels: [] }
+
+async function startFrp() {
   if (frpProc) return
+  const exe = frpExe()
+  if (!exe) { frpStatus = { ok: false, msg: '未找到 frpc.exe', addr: '', tunnels: [] }; return }
+  frpStatus = { ok: false, msg: '正在联网取隧道…', addr: '', tunnels: [] }
+  let cfg = ''
+  try { cfg = await buildFrpConfig() } catch (e) { cfg = '' }
+  if (!cfg) { frpStatus = { ok: false, msg: '取隧道失败（网络或 token）', addr: '', tunnels: [] }; return }
+  const cfgPath = path.join(frpDir(), 'frpc.toml')
+  try { fs.writeFileSync(cfgPath, cfg, 'utf8') } catch (e) {
+    frpStatus = { ok: false, msg: '写配置失败: ' + e.message, addr: '', tunnels: [] }; return
+  }
   try {
-    frpProc = spawn(c.exe, ['-c', c.cfg], {
-      cwd: path.dirname(c.exe),
+    frpProc = spawn(exe, ['-c', cfgPath], {
+      cwd: frpDir(),
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
     })
@@ -199,9 +252,17 @@ function startFrp() {
     frpProc.stderr.on('data', d => console.error('[frp err]', d.toString().trim()))
     frpProc.on('exit', code => { console.log('[frp] exited', code); frpProc = null })
   } catch (e) {
-    console.error('frp spawn failed', e)
+    frpStatus = { ok: false, msg: '启动失败: ' + e.message, addr: '', tunnels: [] }
+    return
   }
+  // 从配置里取地址（给 UI 用）
+  const addr = (cfg.match(/remotePort\s*=\s*(\d+)/) || [])[1]
+  const host = (cfg.match(/serverAddr\s*=\s*"([^"]+)"/) || [])[1] || ''
+  frpStatus = { ok: true, msg: '已启动', addr: host, port: Number(addr) || 0, tunnels: [] }
 }
+
+function frpInfo() { return frpStatus }
+
 function stopFrp() {
   if (!frpProc) return
   try {
@@ -503,6 +564,7 @@ ipcMain.handle('quit', async () => {
 })
 
 ipcMain.handle('data-dir', async () => dataDir())
+ipcMain.handle('frp-info', async () => frpInfo())
 
 ipcMain.handle('notify', async (e, title, body) => {
   try {

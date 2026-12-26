@@ -16,7 +16,7 @@ try:
 except Exception:
     HAS_PIL = False
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 CRDB1_DIR_KEY = "crdb1_backup"
 
 
@@ -55,56 +55,88 @@ def _ver_tuple(v):
 
 
 def _release_urls():
-    # 多渠道，直连 GitHub + 几个常见镜像
     base = "api.github.com/repos/%s/releases/latest" % REPO
-    out = [("github", "https://" + base)]
-    out.append(("ghfast", "https://ghfast.top/https://" + base))
-    out.append(("gh-proxy", "https://gh-proxy.com/https://" + base))
-    out.append(("jsdelivr", "https://cdn.jsdelivr.net/gh/%s@latest/release.json" % REPO))
-    return out
+    return [
+        ("github", "https://" + base),
+        ("ghfast", "https://ghfast.top/https://" + base),
+        ("gh-proxy", "https://gh-proxy.com/https://" + base),
+        ("jsdelivr", "https://cdn.jsdelivr.net/gh/%s@latest/release.json" % REPO),
+    ]
 
 
-def _fetch_release(url):
+def _fetch_release(url, timeout=2.5):
     import urllib.request, time
     t0 = time.time()
     req = urllib.request.Request(url, headers={
         "User-Agent": "CRDB/" + APP_VERSION,
         "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=5) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         raw = r.read().decode("utf-8", "replace")
     return json.loads(raw), time.time() - t0
 
 
 def check_update():
+    # 4 个源同时试，每个 2.5s 超时，总共最多等 4s
+    import threading, time
     info = {"ok": False, "current": APP_VERSION, "latest": "",
             "has_update": False, "url": "", "notes": "", "asset": "",
             "mirror": "", "mirrors": [], "ms": None}
-    seen = []
-    for name, url in _release_urls():
+    results = []
+    lock = threading.Lock()
+    deadline = time.time() + 4
+
+    def worker(name, url):
         try:
             obj, sec = _fetch_release(url)
+            with lock:
+                results.append((name, True, int(sec * 1000), obj, None))
         except Exception as e:
+            with lock:
+                results.append((name, False, None, None, str(e)[:80]))
+
+    ths = []
+    for name, url in _release_urls():
+        t = threading.Thread(target=worker, args=(name, url), daemon=True)
+        t.start()
+        ths.append(t)
+    for t in ths:
+        left = max(0, deadline - time.time())
+        t.join(left)
+
+    with lock:
+        done = list(results)
+    seen = []
+    ok_obj = None
+    ok_name = None
+    ok_ms = None
+    for name, ok, ms, obj, err in done:
+        seen.append({"name": name, "ok": ok, "ms": ms, "err": err} if not ok
+                    else {"name": name, "ok": True, "ms": ms})
+        if ok and ok_obj is None:
+            ok_obj, ok_name, ok_ms = obj, name, ms
+    # 没回来的源也算失败
+    got = {r[0] for r in done}
+    for name, _u in _release_urls():
+        if name not in got:
             seen.append({"name": name, "ok": False, "ms": None,
-                         "err": str(e)[:80]})
-            continue
-        seen.append({"name": name, "ok": True, "ms": int(sec * 1000)})
-        if seen and not info["mirror"]:
-            tag = str(obj.get("tag_name") or "")
-            info["latest"] = tag
-            info["url"] = str(obj.get("html_url") or "")
-            info["notes"] = str(obj.get("body") or "")
-            for a in (obj.get("assets") or []):
-                nm = str(a.get("name") or "")
-                if nm.lower().endswith(".zip"):
-                    info["asset"] = str(a.get("browser_download_url") or "")
-                    break
-            info["has_update"] = _ver_tuple(tag) > _ver_tuple(APP_VERSION)
-            info["mirror"] = name
-            info["ms"] = int(sec * 1000)
-            info["ok"] = True
+                         "err": "超时"})
     info["mirrors"] = sorted(seen, key=lambda x: (not x["ok"], x["ms"] or 999999))
-    if "error" not in info and not info["ok"]:
+    if ok_obj is None:
         info["error"] = "所有源都连不上"
+        return info
+    tag = str(ok_obj.get("tag_name") or "")
+    info["latest"] = tag
+    info["url"] = str(ok_obj.get("html_url") or "")
+    info["notes"] = str(ok_obj.get("body") or "")
+    for a in (ok_obj.get("assets") or []):
+        nm = str(a.get("name") or "")
+        if nm.lower().endswith(".zip"):
+            info["asset"] = str(a.get("browser_download_url") or "")
+            break
+    info["has_update"] = _ver_tuple(tag) > _ver_tuple(APP_VERSION)
+    info["mirror"] = ok_name
+    info["ms"] = ok_ms
+    info["ok"] = True
     return info
 
 
@@ -162,11 +194,33 @@ def day_view(data, day):
 
 def today_view(data=None):
     d = data or LD.load_data()
-    today = datetime.date.today()
+    today = LD.debug_today()
     out = day_view(d, today)
     out["tomorrow"] = day_view(d, today + datetime.timedelta(days=1))
     out["tomorrow"]["swap"] = []
+    out["debug_date"] = today.isoformat() if LD._DEBUG_DAY else None
     return out
+
+def _debug_ok(q, body=None):
+    tok = (q.get("token") or [""])[0]
+    if not tok and body:
+        tok = str(body.get("token") or "")
+    if not tok:
+        return False
+    d = LD.load_data()
+    return tok == (d.get("debug_token") or "")
+
+
+def set_debug_date(ds):
+    # 空字符串或 None → 恢复真日期
+    if not ds:
+        LD._DEBUG_DAY = None
+        return True
+    try:
+        LD._DEBUG_DAY = datetime.date.fromisoformat(str(ds))
+        return True
+    except Exception:
+        return False
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -214,6 +268,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if p == "/api/today":
             send_json(self, today_view())
+            return
+        if p == "/api/debug/state":
+            if not _debug_ok(q):
+                send_json(self, {"ok": False, "error": "未配对"}, 403)
+                return
+            send_json(self, {"ok": True,
+                             "debug_date": LD._DEBUG_DAY.isoformat() if LD._DEBUG_DAY else None,
+                             "real_date": datetime.date.today().isoformat()})
             return
 
         if p == "/api/messages":
@@ -307,6 +369,28 @@ class Handler(BaseHTTPRequestHandler):
             send_json(self, {"ok": True})
             return
 
+        if p == "/api/debug/date":
+            if not _debug_ok(q, body):
+                send_json(self, {"ok": False, "error": "未配对"}, 403)
+                return
+            ds = body.get("date")
+            ok = set_debug_date(ds)
+            send_json(self, {"ok": ok, "debug_date": LD._DEBUG_DAY.isoformat() if LD._DEBUG_DAY else None})
+            return
+        if p == "/api/debug/pair":
+            import secrets
+            d = LD.load_data()
+            code = "%06d" % (secrets.randbelow(1000000))
+            d["debug_token"] = code
+            LD.save_data(d)
+            send_json(self, {"ok": True, "token": code})
+            return
+        if p == "/api/debug/unpair":
+            d = LD.load_data()
+            d["debug_token"] = ""
+            LD.save_data(d)
+            send_json(self, {"ok": True})
+            return
         if p == "/api/save":
             data = body.get("data")
             if not isinstance(data, dict):
@@ -616,7 +700,7 @@ class Handler(BaseHTTPRequestHandler):
                     "faq": d.get("faq", []),
                     "rules": d.get("rules", []),
                     "web_pw": d.get("web_pw", ""),
-                    "web_port": d.get("web_port", 8080),
+                    "web_port": d.get("web_port", 25565),
                     "ui_theme": d.get("ui_theme", "dark"),
                     "win_mode": d.get("win_mode", "fullscreen"),
                     "win_size": d.get("win_size", "1280x800"),
@@ -648,7 +732,7 @@ class Handler(BaseHTTPRequestHandler):
                     "grid_box": d.get("grid_box", {}),
                     "penalties": {},
                     "faq": [], "rules": [],
-                    "web_pw": "1234", "web_port": 8080,
+                    "web_pw": "1234", "web_port": 25565,
                     "ui_theme": "dark",
                     "win_mode": "fullscreen", "win_size": "1280x800",
                 }}
@@ -733,6 +817,179 @@ class Handler(BaseHTTPRequestHandler):
         send_json(self, {"error": "not found"}, 404)
 
 
+HTML = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>CRDB 班级看板</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  background: #111; color: #e6e6e6; }
+.top { padding: 16px; font-size: 22px; font-weight: 700; border-bottom: 1px solid #333; }
+.tabs { display: flex; gap: 4px; padding: 8px 16px; border-bottom: 1px solid #333; }
+.tab { padding: 6px 14px; cursor: pointer; border: 1px solid #333; border-radius: 4px; }
+.tab.on { background: #e6e6e6; color: #111; }
+.page { padding: 16px; }
+.row { padding: 6px 0; font-size: 18px; }
+.dim { color: #888; font-size: 14px; }
+.msg { padding: 4px 0; border-bottom: 1px solid #222; font-size: 15px; }
+input, textarea { background: #1a1a1a; color: #e6e6e6; border: 1px solid #333;
+  padding: 8px; border-radius: 4px; width: 100%; box-sizing: border-box; font-size: 15px; }
+button { padding: 8px 18px; border: 1px solid #555; background: #222; color: #e6e6e6;
+  border-radius: 4px; cursor: pointer; font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="top" id="title">加载中…</div>
+<div class="tabs">
+  <div class="tab on" data-t="labor">劳动</div>
+  <div class="tab" data-t="qa">问答</div>
+  <div class="tab" data-t="board">留言板</div>
+  <div class="tab" data-t="rules">规定</div>
+</div>
+<div class="page" id="page"></div>
+<script>
+let tab = 'labor'
+document.querySelectorAll('.tab').forEach(function(el){
+  el.onclick = function(){
+    document.querySelectorAll('.tab').forEach(function(x){ x.classList.remove('on') })
+    el.classList.add('on')
+    tab = el.dataset.t
+    load()
+  }
+})
+async function api(p, opt){
+  const r = await fetch(p, opt || {})
+  return await r.json()
+}
+async function load(){
+  const pg = document.getElementById('page')
+  if (tab === 'labor') {
+    const t = await api('/api/w/today')
+    document.getElementById('title').textContent = (t.class_name || '') + ' · 今日扫地'
+    if (t.is_sunday) { pg.innerHTML = '<div class="row">今天是周日，没有卫生安排</div>'; return }
+    let h = ''
+    if (t.group_no) h += '<div class="dim">第 ' + t.group_no + ' 组</div>'
+    const tk = t.tasks || {}
+    ;['扫','拖','倒'].forEach(function(k){
+      h += '<div class="row">' + k + '：' + ((tk[k] || []).join('，') || '—') + '</div>'
+    })
+    if (t.cleanup_tasks && t.cleanup_tasks.length) {
+      h += '<div class="dim" style="margin-top:12px">大扫除</div>'
+      t.cleanup_tasks.forEach(function(it){
+        h += '<div class="row">' + it.task + '：' + (it.members || []).join('，') + '</div>'
+      })
+    }
+    pg.innerHTML = h
+  } else if (tab === 'qa') {
+    const d = await api('/api/w/data')
+    document.getElementById('title').textContent = (d.class_name || '') + ' · 问答'
+    pg.innerHTML = (d.faq || []).map(function(x){
+      return '<div class="row">' + x.q + '</div><div class="dim" style="margin-bottom:10px">' + x.a + '</div>'
+    }).join('')
+  } else if (tab === 'rules') {
+    const d = await api('/api/w/data')
+    document.getElementById('title').textContent = (d.class_name || '') + ' · 规定'
+    pg.innerHTML = (d.rules || []).map(function(x){
+      return '<div class="row">' + x.q + '</div><div class="dim" style="margin-bottom:10px">' + x.a + '</div>'
+    }).join('')
+  } else {
+    document.getElementById('title').textContent = (await api('/api/w/data')).class_name || ''
+    const m = await api('/api/w/messages')
+    pg.innerHTML = m.messages.map(function(x){ return '<div class="msg">' + x + '</div>' }).join('')
+      + '<div style="margin-top:14px"><textarea id="txt" rows="2" placeholder="写点留言…"></textarea>'
+      + '<div style="margin-top:8px"><button onclick="send()">发送</button></div></div>'
+  }
+}
+async function send(){
+  const t = document.getElementById('txt').value.trim()
+  if (!t) return
+  await api('/api/w/msg', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ text: t })})
+  document.getElementById('txt').value = ''
+  load()
+}
+load()
+setInterval(load, 30000)
+</script>
+</body>
+</html>"""
+
+
+def _web_send_json(handler, obj, code=200):
+    raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    handler.send_response(code)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Content-Length", str(len(raw)))
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    handler.wfile.write(raw)
+
+
+class WebHandler(BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        p = u.path
+        if p == "/" or p == "/index.html":
+            raw = HTML.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        if p == "/api/w/data":
+            d = LD.load_data()
+            _web_send_json(self, {
+                "class_name": d.get("class_name", ""),
+                "faq": d.get("faq") or [],
+                "rules": d.get("rules") or [],
+                "time_slots": d.get("time_slots") or [],
+                "check_time": d.get("check_time") or "",
+            })
+            return
+        if p == "/api/w/messages":
+            _web_send_json(self, {"messages": LD.load_msgs()})
+            return
+        if p == "/api/w/today":
+            import backend as BK
+            tv = BK.today_view()
+            keep = {}
+            for k in ("class_name", "date", "is_sunday", "group_no", "group_total",
+                      "tasks", "members", "cleanup_tasks", "is_penalty"):
+                if k in tv:
+                    keep[k] = tv[k]
+            _web_send_json(self, keep)
+            return
+        _web_send_json(self, {"error": "not found"}, 404)
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        p = u.path
+        if p == "/api/w/msg":
+            n = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(n).decode("utf-8", "replace") if n else "{}"
+            try:
+                body = json.loads(raw)
+            except Exception:
+                body = {}
+            text = str(body.get("text") or "").strip()
+            if not text:
+                _web_send_json(self, {"ok": False, "error": "内容为空"})
+                return
+            st = datetime.datetime.now().strftime("%m-%d %H:%M")
+            LD.add_msg("[%s] %s" % (st, text), web=True)
+            _web_send_json(self, {"ok": True, "messages": LD.load_msgs()})
+            return
+        _web_send_json(self, {"error": "not found"}, 404)
+
+
+
+
 def main():
     port = 8791
     if len(sys.argv) > 1:
@@ -745,6 +1002,14 @@ def main():
         host = "0.0.0.0"
     srv = ThreadingHTTPServer((host, port), Handler)
     print("CRDB2 backend on %s:%d" % (host, port))
+    try:
+        import threading
+        wport = int(LD.load_data().get("web_port") or 25565)
+        wsrv = ThreadingHTTPServer(("0.0.0.0", wport), WebHandler)
+        threading.Thread(target=wsrv.serve_forever, daemon=True).start()
+        print("CRDB2 web on 0.0.0.0:%d" % wport)
+    except Exception as e:
+        print("[web] start failed:", e)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
