@@ -16,7 +16,7 @@ try:
 except Exception:
     HAS_PIL = False
 
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.7.1"
 CRDB1_DIR_KEY = "crdb1_backup"
 
 

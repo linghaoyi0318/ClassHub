@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, Tray, Menu, nativeImage, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
@@ -400,7 +400,7 @@ function createWindow() {
   // 网易云里点外链时用系统浏览器
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) {
-      require('shell').openExternal(url)
+      shell.openExternal(url)
     }
     return { action: 'deny' }
   })
@@ -410,7 +410,7 @@ function createWindow() {
     const cur = mainWindow.webContents.getURL()
     if (url !== cur && /^https?:/i.test(url) && !cur.startsWith('http://127.0.0.1:5173')) {
       e.preventDefault()
-      require('shell').openExternal(url)
+      shell.openExternal(url)
     }
   })
 
