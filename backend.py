@@ -16,7 +16,7 @@ try:
 except Exception:
     HAS_PIL = False
 
-APP_VERSION = "2.7.1"
+APP_VERSION = "2.7.2"
 CRDB1_DIR_KEY = "crdb1_backup"
 
 
@@ -388,6 +388,28 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/debug/unpair":
             d = LD.load_data()
             d["debug_token"] = ""
+            LD.save_data(d)
+            send_json(self, {"ok": True})
+            return
+        if p == "/api/debug/clear_password":
+            if not _debug_ok(q, body):
+                send_json(self, {"ok": False, "error": "未配对"}, 403)
+                return
+            d = LD.load_data()
+            d["admin_hash"] = ""
+            LD.save_data(d)
+            send_json(self, {"ok": True})
+            return
+        if p == "/api/debug/set_password":
+            if not _debug_ok(q, body):
+                send_json(self, {"ok": False, "error": "未配对"}, 403)
+                return
+            pw = str(body.get("password") or "")
+            if not pw:
+                send_json(self, {"ok": False, "error": "密码不能为空"})
+                return
+            d = LD.load_data()
+            d["admin_hash"] = LD.hash_pw(pw)
             LD.save_data(d)
             send_json(self, {"ok": True})
             return

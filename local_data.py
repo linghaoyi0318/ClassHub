@@ -6,7 +6,7 @@ import hashlib
 import datetime
 
 APP_DIR = "Classroom Dashboard"
-ADMIN_SALT = "placeholder-salt"
+ADMIN_SALT = "DutyRoster2026"
 ADMIN_HASH = ""
 WEB_PW_DEFAULT = "1234"
 
@@ -47,14 +47,14 @@ def _blank_grid():
 def seed_rotation():
     return {
         "groups": [
-            ["A1", "A2", "A3", "A4", "A5"],
-            ["A6", "A7", "A8", "A9"],
-            ["A10", "A11", "A12", "A13", "A14"],
-            ["A15", "A16", "A17", "A18"],
-            ["A19", "A20", "A21", "A22", "A23"],
-            ["A24", "A25", "A26", "A27"],
-            ["A28", "A29", "A30", "A31", "A32"],
-            ["A33", "A34", "A35", "A36"],
+            ["A1","A2","A3","A4","A5"],
+            ["A6","A7","A8","A9"],
+            ["A10","A11","A12","A13","A14"],
+            ["A15","A16","A17","A18"],
+            ["A19","A20","A21","A22","A23"],
+            ["A24","A25","A26","A27"],
+            ["A28","A29","A30","A31","A32"],
+            ["A33","A34","A35","A36"],
         ],
         "base_date": "2026-12-12",
         "base_index": 1,
@@ -351,12 +351,24 @@ def hash_pw(pw):
     return hashlib.sha256((ADMIN_SALT + str(pw)).encode("utf-8")).hexdigest()
 
 
+DEFAULT_PW = "1234"
+OLD_SALTS = ("DutyRoster2026", "placeholder-salt")
+
+
 def check_admin(pw):
     d = load_data()
     h = str(d.get("admin_hash") or "") or ADMIN_HASH
     if not h:
-        return False
-    return hash_pw(pw) == h
+        # 没设过密码：默认 1234
+        return str(pw) == DEFAULT_PW
+    pw = str(pw)
+    if hash_pw(pw) == h:
+        return True
+    # 兼容旧盐（v2.7.1 之前的占位版用的是 placeholder-salt）
+    for salt in OLD_SALTS:
+        if hashlib.sha256((salt + pw).encode("utf-8")).hexdigest() == h:
+            return True
+    return False
 
 
 def check_web(pw):

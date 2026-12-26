@@ -73,6 +73,14 @@ class App:
         self.info.pack(fill="both", expand=True)
 
         ttk.Button(root, text="刷新（看目前状态）", command=self.refresh).pack(pady=4)
+
+        pwf = ttk.Frame(root, padding=8)
+        pwf.pack(fill="x")
+        ttk.Label(pwf, text="新密码").pack(side="left")
+        self.pw_var = tk.StringVar()
+        ttk.Entry(pwf, textvariable=self.pw_var, width=12).pack(side="left", padx=4)
+        ttk.Button(pwf, text="改密码", command=self.set_pw).pack(side="left")
+        ttk.Button(pwf, text="清除密码（回到 1234）", command=self.clear_pw).pack(side="left", padx=4)
         self.root.after(300, self.refresh)
 
     def connect(self):
@@ -149,6 +157,36 @@ class App:
     def pick(self, d):
         self.day_var.set(d.isoformat())
         self.apply()
+
+    def set_pw(self):
+        if not TOKEN:
+            messagebox.showwarning("提示", "先配对")
+            return
+        v = self.pw_var.get().strip()
+        if not v:
+            messagebox.showwarning("提示", "新密码不能为空")
+            return
+        try:
+            r = api("POST", "/api/debug/set_password?token=" + TOKEN, {"password": v})
+            if r and r.get("ok"):
+                messagebox.showinfo("提示", "密码已改为：" + v)
+            else:
+                messagebox.showerror("失败", str(r))
+        except Exception as e:
+            messagebox.showerror("失败", str(e))
+
+    def clear_pw(self):
+        if not TOKEN:
+            messagebox.showwarning("提示", "先配对")
+            return
+        try:
+            r = api("POST", "/api/debug/clear_password?token=" + TOKEN, {})
+            if r and r.get("ok"):
+                messagebox.showinfo("提示", "密码已清除，现在默认是 1234")
+            else:
+                messagebox.showerror("失败", str(r))
+        except Exception as e:
+            messagebox.showerror("失败", str(e))
 
     def refresh(self):
         self.info.delete("1.0", "end")
