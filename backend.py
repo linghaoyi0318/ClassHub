@@ -16,7 +16,7 @@ try:
 except Exception:
     HAS_PIL = False
 
-APP_VERSION = "2.5.0"
+APP_VERSION = "2.6.0"
 CRDB1_DIR_KEY = "crdb1_backup"
 
 
@@ -54,35 +54,57 @@ def _ver_tuple(v):
     return tuple(out[:3])
 
 
+def _release_urls():
+    # 多渠道，直连 GitHub + 几个常见镜像
+    base = "api.github.com/repos/%s/releases/latest" % REPO
+    out = [("github", "https://" + base)]
+    out.append(("ghfast", "https://ghfast.top/https://" + base))
+    out.append(("gh-proxy", "https://gh-proxy.com/https://" + base))
+    out.append(("jsdelivr", "https://cdn.jsdelivr.net/gh/%s@latest/release.json" % REPO))
+    return out
+
+
+def _fetch_release(url):
+    import urllib.request, time
+    t0 = time.time()
+    req = urllib.request.Request(url, headers={
+        "User-Agent": "CRDB/" + APP_VERSION,
+        "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        raw = r.read().decode("utf-8", "replace")
+    return json.loads(raw), time.time() - t0
+
+
 def check_update():
-    import urllib.request
     info = {"ok": False, "current": APP_VERSION, "latest": "",
-            "has_update": False, "url": "", "notes": "", "asset": ""}
-    try:
-        req = urllib.request.Request(
-            "https://api.github.com/repos/%s/releases/latest" % REPO,
-            headers={"User-Agent": "CRDB/" + APP_VERSION,
-                     "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=6) as r:
-            obj = json.loads(r.read().decode("utf-8", "replace"))
-    except Exception as e:
-        # 还没发过 Release 时是 404，不算错误
-        if "404" in str(e):
+            "has_update": False, "url": "", "notes": "", "asset": "",
+            "mirror": "", "mirrors": [], "ms": None}
+    seen = []
+    for name, url in _release_urls():
+        try:
+            obj, sec = _fetch_release(url)
+        except Exception as e:
+            seen.append({"name": name, "ok": False, "ms": None,
+                         "err": str(e)[:80]})
+            continue
+        seen.append({"name": name, "ok": True, "ms": int(sec * 1000)})
+        if seen and not info["mirror"]:
+            tag = str(obj.get("tag_name") or "")
+            info["latest"] = tag
+            info["url"] = str(obj.get("html_url") or "")
+            info["notes"] = str(obj.get("body") or "")
+            for a in (obj.get("assets") or []):
+                nm = str(a.get("name") or "")
+                if nm.lower().endswith(".zip"):
+                    info["asset"] = str(a.get("browser_download_url") or "")
+                    break
+            info["has_update"] = _ver_tuple(tag) > _ver_tuple(APP_VERSION)
+            info["mirror"] = name
+            info["ms"] = int(sec * 1000)
             info["ok"] = True
-            return info
-        info["error"] = str(e)
-        return info
-    tag = str(obj.get("tag_name") or "")
-    info["latest"] = tag
-    info["url"] = str(obj.get("html_url") or "")
-    info["notes"] = str(obj.get("body") or "")
-    for a in (obj.get("assets") or []):
-        nm = str(a.get("name") or "")
-        if nm.lower().endswith(".zip"):
-            info["asset"] = str(a.get("browser_download_url") or "")
-            break
-    info["has_update"] = _ver_tuple(tag) > _ver_tuple(APP_VERSION)
-    info["ok"] = True
+    info["mirrors"] = sorted(seen, key=lambda x: (not x["ok"], x["ms"] or 999999))
+    if "error" not in info and not info["ok"]:
+        info["error"] = "所有源都连不上"
     return info
 
 
@@ -107,9 +129,11 @@ def day_view(data, day):
         "swap": (d.get("swap") or {}).get(today.isoformat(), []),
     }
     if today.isoweekday() == 3:
-        sec = (d.get("cleanup") or {}).get("sections") or []
-        if sec:
-            out["cleanup"] = sec
+        cg = LD.cleanup_for_day(d, today)
+        if cg:
+            out["cleanup_group"] = cg["group"]
+            out["cleanup_tasks"] = cg["tasks"]
+            out["cleanup_index"] = cg["index"]
     if out["is_sunday"]:
         return out
     pen = LD.penalty_for(d, today)
@@ -424,20 +448,37 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if p == "/api/cleanup_set":
-            sec = body.get("sections")
-            if not isinstance(sec, list):
+            gr = body.get("groups")
+            if not isinstance(gr, list):
                 send_json(self, {"ok": False, "error": "格式不对"})
                 return
             out = []
-            for it in sec:
+            for it in gr:
                 if not isinstance(it, dict):
                     continue
-                nm = str(it.get("name") or "").strip()
-                ppl = [str(x).strip() for x in (it.get("people") or []) if str(x).strip()]
-                if nm or ppl:
-                    out.append({"name": nm, "people": ppl})
+                gname = str(it.get("group") or "").strip()
+                tasks = []
+                for tk in (it.get("tasks") or []):
+                    if not isinstance(tk, dict):
+                        continue
+                    tn = str(tk.get("task") or "").strip()
+                    members = []
+                    for col in (tk.get("members") or []):
+                        if isinstance(col, list):
+                            members.append([str(x).strip() for x in col if str(x).strip()])
+                        elif isinstance(col, str):
+                            members.append([x.strip() for x in col.replace("，", ",").split(",") if x.strip()])
+                    if tn or members:
+                        tasks.append({"task": tn, "members": members})
+                if gname or tasks:
+                    out.append({"group": gname, "tasks": tasks})
             d = LD.load_data()
-            d["cleanup"] = {"sections": out}
+            old = d.get("cleanup") or {}
+            base_date = body.get("base_date") or old.get("base_date") or ""
+            base_index = body.get("base_index")
+            if base_index is None:
+                base_index = old.get("base_index", 0)
+            d["cleanup"] = {"groups": out, "base_date": base_date, "base_index": int(base_index or 0)}
             LD.save_data(d)
             send_json(self, {"ok": True})
             return

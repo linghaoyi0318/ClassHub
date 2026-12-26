@@ -17,6 +17,8 @@ protocol.registerSchemesAsPrivileged([
 let mainWindow = null
 let tray = null
 let backendProc = null
+let frpProc = null
+
 let quitting = false
 
 // 托盘兜底图标
@@ -165,6 +167,53 @@ function killByPort() {
       } catch (e) { /* 已经退了 */ }
     }
   } catch (e) { /* 查不到就算了 */ }
+}
+
+function frpDir() {
+  if (app.isPackaged) return path.join(process.resourcesPath, 'frp')
+  return path.join(__dirname, '..', 'frp')
+}
+function frpCandidates() {
+  const d = frpDir()
+  const out = []
+  const exe = path.join(d, 'frpc.exe')
+  const cfg1 = path.join(d, 'frpc.toml')
+  const cfg2 = path.join(d, 'frpc.ini')
+  if (fs.existsSync(exe)) {
+    if (fs.existsSync(cfg1)) out.push({ exe, cfg: cfg1 })
+    else if (fs.existsSync(cfg2)) out.push({ exe, cfg: cfg2 })
+  }
+  return out
+}
+function startFrp() {
+  const c = frpCandidates()[0]
+  if (!c) return
+  if (frpProc) return
+  try {
+    frpProc = spawn(c.exe, ['-c', c.cfg], {
+      cwd: path.dirname(c.exe),
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+    frpProc.stdout.on('data', d => console.log('[frp]', d.toString().trim()))
+    frpProc.stderr.on('data', d => console.error('[frp err]', d.toString().trim()))
+    frpProc.on('exit', code => { console.log('[frp] exited', code); frpProc = null })
+  } catch (e) {
+    console.error('frp spawn failed', e)
+  }
+}
+function stopFrp() {
+  if (!frpProc) return
+  try {
+    if (process.platform === 'win32') {
+      require('child_process').execFileSync('taskkill',
+        ['/F', '/T', '/PID', String(frpProc.pid)],
+        { stdio: 'ignore', windowsHide: true, timeout: 5000 })
+    } else {
+      frpProc.kill()
+    }
+  } catch (e) { /* ignore */ }
+  frpProc = null
 }
 
 function stopBackend() {
@@ -440,6 +489,7 @@ ipcMain.handle('set-autostart', async (e, enable, withUi) => {
 ipcMain.handle('quit', async () => {
   quitting = true
   stopBackend()
+  stopFrp()
   if (tray) {
     try { tray.destroy() } catch (e) { /* ignore */ }
     tray = null
@@ -596,6 +646,7 @@ if (!gotLock) {
     startBackend(ok => {
       if (!ok) console.error('后端未能启动')
     })
+    startFrp()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -608,6 +659,7 @@ if (!gotLock) {
 
   app.on('will-quit', () => {
     stopBackend()
+    stopFrp()
   })
 
   app.on('window-all-closed', () => {

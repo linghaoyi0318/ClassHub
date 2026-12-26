@@ -85,6 +85,9 @@ DEFAULT_RULE_CODE = '''def split(members):
 '''
 
 
+CLEANUP_SEED = [{'group': '1组', 'tasks': [{'task': '教室扫地（要扫座位）', 'members': [['B1', 'B2', 'B3', 'B4'], ['B5', 'B6', 'B7', 'B8'], ['B9', 'B10', 'B11', 'B12']]}, {'task': '教室拖地', 'members': [['B13', 'B14', 'B15'], ['B16', 'B17', 'B18'], ['B19', 'B20', 'B21']]}]}, {'group': '2组', 'tasks': [{'task': '清理桌椅1、2、3/4列垃圾并摆放整齐', 'members': [['B22'], ['B23'], ['B24']]}, {'task': '清理桌椅5、6、7、8列垃圾并摆放整齐', 'members': [['B25'], ['B26'], ['B27']]}]}, {'group': '3组', 'tasks': [{'task': '讲桌（抹擦、摆放）', 'members': [['B28'], ['B29'], ['B30']]}, {'task': '饮水机（湿擦）、多媒体（干擦）', 'members': [['B31'], ['B32'], ['B33']]}]}, {'group': '4组', 'tasks': [{'task': '黑板（湿擦+干擦）', 'members': [['B34'], ['B35'], ['B36']]}, {'task': '窗台、窗槽（整洁无灰尘、整齐摆放物品）', 'members': [['B37', 'B38'], ['B39', 'B40'], ['B41', 'B42']]}]}, {'group': '5组', 'tasks': [{'task': '倒垃圾，卫生角整齐摆放工具', 'members': [['B43'], ['B44'], ['B45']]}]}]
+
+
 def default_data():
     return {
         "class_name": "高二二班",
@@ -112,7 +115,7 @@ def default_data():
         "rule_code": DEFAULT_RULE_CODE,
         "swap": {},
         "penalties": {},
-        "cleanup": {"sections": []},
+        "cleanup": {"groups": CLEANUP_SEED, "base_date": "2026-12-30", "base_index": 0},
         "grid": _blank_grid(),
         "grid_box": {"r0": 0, "c0": 0, "r1": GRID_ROWS - 1, "c1": GRID_COLS - 1},
         "win_mode": "fullscreen",
@@ -231,6 +234,18 @@ def _migrate(d):
     al.setdefault("enabled", False)
     al.setdefault("time", "17:30")
     d["alarm"] = al
+    c = d.get("cleanup")
+    if not isinstance(c, dict):
+        c = {}
+    if not isinstance(c.get("groups"), list):
+        c["groups"] = []
+    if not c["groups"]:
+        c["groups"] = CLEANUP_SEED
+    c.setdefault("base_date", "2026-12-30")
+    c.setdefault("base_index", 0)
+    if not c.get("base_date"):
+        c["base_date"] = "2026-12-30"
+    d["cleanup"] = c
     if not isinstance(d.get("grid_layers"), list):
         d["grid_layers"] = []
     if d.get("grid_layers"):
@@ -451,3 +466,49 @@ def clean_old_swap(data, keep_days=3):
         if k < cut:
             sw.pop(k, None)
     return data
+
+def _wednesdays_between(d1, d2):
+    if d2 < d1:
+        return -_wednesdays_between(d2, d1)
+    n = 0
+    cur = d1
+    while cur < d2:
+        cur += datetime.timedelta(days=1)
+        if cur.isoweekday() == 3:
+            n += 1
+    return n
+
+
+def cleanup_for_day(data, day=None):
+    day = day or datetime.date.today()
+    c = data.get("cleanup") or {}
+    groups = c.get("groups") or []
+    if not groups:
+        return None
+    bd = c.get("base_date", "")
+    bi = c.get("base_index", 0)
+    try:
+        base = datetime.date.fromisoformat(bd)
+    except Exception:
+        base = day
+    delta = _wednesdays_between(base, day)
+    idx = (bi + delta) % len(groups)
+    g = groups[idx]
+    if not isinstance(g, dict):
+        return None
+    tasks = []
+    for tk in (g.get("tasks") or []):
+        if not isinstance(tk, dict):
+            continue
+        ms = tk.get("members") or []
+        cols = len(ms)
+        if cols > 1:
+            # 同一组轮到的次数：每绕一圈算一次
+            turn = delta // len(groups)
+            take = ms[turn % cols]
+        elif cols == 1:
+            take = ms[0]
+        else:
+            take = []
+        tasks.append({"task": tk.get("task", ""), "members": list(take or [])})
+    return {"index": idx, "group": g.get("group", ""), "tasks": tasks}

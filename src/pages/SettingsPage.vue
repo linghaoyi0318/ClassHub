@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { api, pickAndSaveImage, setWindowMode, setAutoStart } from '../api'
 import GridEditor from '../components/GridEditor.vue'
 import SwapDialog from '../components/SwapDialog.vue'
+import DebugDialog from '../components/DebugDialog.vue'
 
 const { data, today, isAdmin, loadAll, refreshToday, loadBg, guideTab, guideTabOn } = inject('crdb')
 const emit = defineEmits(['saved'])
@@ -13,6 +14,7 @@ const busy = ref(false)
 const tab = ref('basic')
 const ruleMsg = ref('')
 const swapVisible = ref(false)
+const debugVisible = ref(false)
 const bgPreview = ref('')
 const setBgPreview = ref('')
 
@@ -85,7 +87,9 @@ function penPickClear() {
   for (const t of ['扫', '拖', '倒']) penPick[t] = []
 }
 
-const cleanSections = ref([])
+const cleanGroups = ref([])
+const cleanBaseDate = ref('')
+const cleanBaseIndex = ref(0)
 
 const gridLayers = ref([{ name: '图层1', grid: [], box: null }])
 const gridActive = ref(0)
@@ -140,26 +144,46 @@ function delGridLayer() {
   switchGridLayer(Math.min(gridActive.value, gridLayers.value.length - 1))
 }
 
-function cleanAdd() {
-  cleanSections.value.push({ name: '', text: '' })
+function cleanAddGroup() {
+  cleanGroups.value.push({ group: '', tasks: [] })
 }
-function cleanRemove(i) {
-  cleanSections.value.splice(i, 1)
+function cleanRemoveGroup(i) {
+  cleanGroups.value.splice(i, 1)
+}
+function cleanAddTask(gi) {
+  cleanGroups.value[gi].tasks.push({ task: '', c1: '', c2: '', c3: '' })
+}
+function cleanRemoveTask(gi, ti) {
+  cleanGroups.value[gi].tasks.splice(ti, 1)
 }
 function cleanFromData() {
   const c = data.value?.cleanup || {}
-  const arr = (c.sections || []).map(s => ({
-    name: s.name || '',
-    text: (s.people || []).join(',')
+  const arr = (c.groups || []).map(g => ({
+    group: g.group || '',
+    tasks: (g.tasks || []).map(tk => {
+      const m = tk.members || []
+      return {
+        task: tk.task || '',
+        c1: (m[0] || []).join(','),
+        c2: (m[1] || []).join(','),
+        c3: (m[2] || []).join(',')
+      }
+    })
   }))
-  cleanSections.value = arr
+  cleanGroups.value = arr
+  cleanBaseDate.value = c.base_date || ''
+  cleanBaseIndex.value = Number(c.base_index || 0) || 0
 }
 async function saveCleanup() {
-  const sections = cleanSections.value.map(s => ({
-    name: (s.name || '').trim(),
-    people: String(s.text || '').replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean)
-  })).filter(s => s.name || s.people.length)
-  const r = await api.cleanupSet(sections)
+  const groups = cleanGroups.value.map(g => ({
+    group: (g.group || '').trim(),
+    tasks: (g.tasks || []).map(tk => {
+      const cols = [tk.c1, tk.c2, tk.c3].map(v =>
+        String(v || '').replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean))
+      return { task: (tk.task || '').trim(), members: cols }
+    }).filter(tk => tk.task || tk.members.some(c => c.length))
+  })).filter(g => g.group || g.tasks.length)
+  const r = await api.cleanupSet(groups, cleanBaseDate.value, cleanBaseIndex.value)
   if (r.ok) {
     ElMessage.success('已保存大扫除')
     await loadAll()
@@ -293,6 +317,23 @@ function fill() {
   cleanFromData()
 }
 
+const upBusy = ref(false)
+const upInfo = ref(null)
+async function doCheckUpdate() {
+  upBusy.value = true
+  upInfo.value = null
+  try {
+    const info = await api.checkUpdate()
+    upInfo.value = info || { ok: false, error: '空结果' }
+  } catch (e) {
+    upInfo.value = { ok: false, error: String(e && e.message || e) }
+  } finally {
+    upBusy.value = false
+  }
+}
+function openUpdate(u) {
+  try { window.open(u, '_blank') } catch (e) { /* 忽略 */ }
+}
 async function login() {
   if (!pw.value) return
   busy.value = true
@@ -663,6 +704,27 @@ function openSwap() {
                   @keyup.enter="login" />
         <el-button type="primary" class="w-full mt-3" :loading="busy"
                    @click="login">确认</el-button>
+        <el-button class="w-full mt-2" :loading="upBusy" @click="doCheckUpdate">
+          检查更新
+        </el-button>
+        <div v-if="upInfo" class="text-[13px] mt-2" style="color: var(--crdb-dim)">
+          <template v-if="upInfo.ok">
+            <div v-if="upInfo.has_update">发现新版本 {{ upInfo.latest }}（当前 {{ upInfo.current }}）</div>
+            <div v-else>已是最新（{{ upInfo.current }}）</div>
+            <div v-if="upInfo.mirror">最快的源：{{ upInfo.mirror }} · {{ upInfo.ms }}ms</div>
+            <div v-if="upInfo.mirrors && upInfo.mirrors.length">
+              <div v-for="m in upInfo.mirrors" :key="m.name">
+                {{ m.name }}：{{ m.ok ? (m.ms + 'ms') : (m.err || '失败') }}
+              </div>
+            </div>
+            <div v-if="upInfo.has_update && (upInfo.asset || upInfo.url)"
+                 class="cursor-pointer" style="color: var(--crdb-text)"
+                 @click="openUpdate(upInfo.asset || upInfo.url)">点这里下载</div>
+          </template>
+          <template v-else>
+            <div>{{ upInfo.error || '检查失败' }}</div>
+          </template>
+        </div>
       </div>
 
       <div class="w-[320px] mt-10 text-[13px]" style="color: var(--crdb-dim)">
@@ -680,6 +742,7 @@ function openSwap() {
         <div class="text-[21px] font-bold">编辑</div>
         <div class="flex-1"></div>
         <el-button size="small" @click="openSwap">人员调换</el-button>
+        <el-button size="small" @click="debugVisible = true">调试</el-button>
         <el-button size="small" @click="logout">退出</el-button>
         <el-button size="small" type="primary" :loading="busy"
                    @click="save">保存</el-button>
@@ -797,17 +860,43 @@ function openSwap() {
         </el-tab-pane>
 
         <el-tab-pane label="大扫除" name="cleanup">
-          <div v-for="(s, i) in cleanSections" :key="'cs' + i" class="mb-3">
-            <div class="flex items-center gap-2 mb-1">
-              <span class="text-[13px]" style="color: var(--crdb-dim)">分工</span>
-              <el-input v-model="s.name" size="small" style="width: 90px" />
-              <span class="cursor-pointer text-[13px]" style="color: var(--crdb-dim)"
-                    @click="cleanRemove(i)">删</span>
-            </div>
-            <el-input v-model="s.text" size="small"
-                      placeholder="人名，逗号分隔" />
+          <div class="flex items-center gap-2 mb-3">
+            <span class="text-[13px]" style="color: var(--crdb-dim)">起始周三</span>
+            <el-input v-model="cleanBaseDate" size="small" style="width: 130px"
+                      placeholder="2026-12-30" />
+            <span class="text-[13px]" style="color: var(--crdb-dim)">起始组</span>
+            <el-input-number v-model="cleanBaseIndex" size="small" :min="0" :max="20"
+                             style="width: 90px" />
+            <span class="text-[13px]" style="color: var(--crdb-dim)">
+              每 3 列轮一周（1列→2列→3列→1列）
+            </span>
           </div>
-          <el-button size="small" @click="cleanAdd">分工</el-button>
+          <div v-for="(g, gi) in cleanGroups" :key="'cg' + gi" class="mb-4">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-[13px]" style="color: var(--crdb-dim)">组</span>
+              <el-input v-model="g.group" size="small" style="width: 90px" />
+              <span class="cursor-pointer text-[13px]" style="color: var(--crdb-dim)"
+                    @click="cleanRemoveGroup(gi)">删组</span>
+              <el-button size="small" @click="cleanAddTask(gi)">加任务</el-button>
+            </div>
+            <div v-for="(tk, ti) in g.tasks" :key="'ct' + gi + '_' + ti" class="ml-4 mb-2">
+              <div class="flex items-center gap-2 mb-1">
+                <el-input v-model="tk.task" size="small" style="width: 280px"
+                          placeholder="任务名（可以很长）" />
+                <span class="cursor-pointer text-[13px]" style="color: var(--crdb-dim)"
+                      @click="cleanRemoveTask(gi, ti)">删</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <el-input v-model="tk.c1" size="small" style="width: 190px"
+                          placeholder="第一列 人名" />
+                <el-input v-model="tk.c2" size="small" style="width: 190px"
+                          placeholder="第二列 人名" />
+                <el-input v-model="tk.c3" size="small" style="width: 190px"
+                          placeholder="第三列 人名" />
+              </div>
+            </div>
+          </div>
+          <el-button size="small" @click="cleanAddGroup">加组</el-button>
           <el-button size="small" type="primary" @click="saveCleanup">保存</el-button>
         </el-tab-pane>
 
@@ -914,6 +1003,7 @@ function openSwap() {
               </el-tabs>
 
       <SwapDialog v-model="swapVisible" @done="refreshToday" />
+    <DebugDialog v-model="debugVisible" />
       </div>
       </div>
     </div>

@@ -1,0 +1,12 @@
+樱花穿透（frp）内嵌目录
+
+把下面两个文件丢进来就行：
+  frpc.exe    —— 樱花穿透的 frpc 命令行程序（Windows 版）
+  frpc.toml   —— 你的隧道配置（或 frpc.ini）
+
+获取方式：
+1. 到 https://www.natfrp.com/ 下载 SakuraFrp Launcher（Windows）
+2. 在它的图形界面里登录、建隧道、启动一次（它会自动生成配置文件）
+3. 从 Launcher 的目录里找到 frpc.exe 和配置文件，复制到本目录
+
+CRDB 启动时自动拉起 frpc（无窗口、无托盘），退出时一起杀掉。

@@ -1,0 +1,58 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python deps
+        run: pip install pyinstaller pillow
+
+      - name: Build backend.exe
+        shell: pwsh
+        run: |
+          Remove-Item -Recurse -Force backend -ErrorAction SilentlyContinue
+          mkdir backend
+          pyinstaller --onefile --noconsole --name backend --distpath backend --workpath build_py backend.py
+
+      - name: Install Node deps
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Build Electron app
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Zip win-unpacked
+        shell: pwsh
+        run: Compress-Archive -Path release\win-unpacked\* -DestinationPath CRDB2-win.zip -Force
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CRDB2-win
+          path: CRDB2-win.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: CRDB2-win.zip
+          fail_on_unmatched_files: true

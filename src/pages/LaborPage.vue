@@ -63,15 +63,21 @@ function stepLayer(d) {
 const isPenalty = computed(() => !!today.value?.is_penalty)
 
 const isWednesday = computed(() => today.value?.weekday === 3)
-const cleanupSecs = computed(() => today.value?.cleanup || [])
-const hasCleanup = computed(() => isWednesday.value && cleanupSecs.value.length > 0)
+const cleanupTasks = computed(() => today.value?.cleanup_tasks || [])
+const hasCleanup = computed(() => isWednesday.value && cleanupTasks.value.length > 0)
 
 const tmCleanup = computed(() => {
   const t = tm.value
   if (!t) return []
-  return t.weekday === 3 ? (t.cleanup || []) : []
+  return t.weekday === 3 ? (t.cleanup_tasks || []) : []
 })
 const tmHasCleanup = computed(() => tmCleanup.value.length > 0)
+function taskWho(tk) {
+  const m = tk && tk.members
+  if (!m) return ''
+  if (!m.length) return ''
+  return m.join('，')
+}
 
 const emptyReason = computed(() => {
   if (today.value?.is_sunday) return '今天是周日，没有卫生安排'
@@ -167,10 +173,10 @@ onMounted(() => {
     <div v-if="emptyReason" class="crdb-fs py-3">{{ emptyReason }}</div>
     <template v-else-if="hasCleanup">
       <div class="mb-3">
-        <div v-for="(s, i) in cleanupSecs" :key="'c' + i" class="flex items-start py-1.5">
-          <div class="crdb-fs shrink-0" style="width: 44px">{{ s.name }}：</div>
+        <div v-for="(s, i) in cleanupTasks" :key="'c' + i" class="flex items-start py-1.5">
+          <div class="crdb-fs shrink-0" style="min-width: 44px">{{ s.task || s.name }}：</div>
           <div class="crdb-fs leading-relaxed">
-            {{ (s.people || []).join('，') || '—' }}
+            {{ taskWho(s) || '—' }}
           </div>
         </div>
       </div>
@@ -195,9 +201,9 @@ onMounted(() => {
     <template v-else-if="tmHasCleanup">
       <div class="mb-3 mt-1">
         <div v-for="(s, i) in tmCleanup" :key="'tc' + i" class="flex items-start py-1.5">
-          <div class="crdb-fs shrink-0" style="width: 44px">{{ s.name }}：</div>
+          <div class="crdb-fs shrink-0" style="min-width: 44px">{{ s.task || s.name }}：</div>
           <div class="crdb-fs leading-relaxed">
-            {{ (s.people || []).join('，') || '—' }}
+            {{ taskWho(s) || '—' }}
           </div>
         </div>
       </div>
