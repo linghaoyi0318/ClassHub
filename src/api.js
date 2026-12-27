@@ -50,7 +50,7 @@ export const api = {
   swapClear: (date) => post('/api/swap_clear', { date }),
   penaltySet: (date, tasks) => post('/api/penalty_set', { date, tasks }),
   penaltyClear: (date) => post('/api/penalty_clear', { date }),
-  cleanupSet: (groups, baseDate, baseIndex) => post('/api/cleanup_set', { groups, base_date: baseDate, base_index: baseIndex }),
+  cleanupSet: (groups, baseDate, baseIndex, weekday) => post('/api/cleanup_set', { groups, base_date: baseDate, base_index: baseIndex, weekday }),
   debugPair: () => post('/api/debug/pair'),
   debugUnpair: () => post('/api/debug/unpair'),
   debugState: (token) => req('/api/debug/state?token=' + encodeURIComponent(token)),

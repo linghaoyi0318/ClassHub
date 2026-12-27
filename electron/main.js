@@ -206,24 +206,25 @@ async function buildFrpConfig() {
   if (!nodes) return null
   const wanted = tunnels.filter(t => t.online !== false || t.status === 1)
   const use = wanted.length ? wanted : tunnels
-  const lines = []
   const first = use[0]
   const node = nodes[String(first.node)] || {}
   const host = node.host || 'frp-put.com'
-  lines.push('serverAddr = "' + host + '"')
-  lines.push('serverPort = 7000')
-  lines.push('auth.method = "token"')
-  lines.push('auth.token = "' + FRP_TOKEN + '"')
-  lines.push('log.level = "info"')
-  lines.push('log.maxDays = 1')
+  // SakuraFrp 的 frpc 用 ini
+  const lines = []
+  lines.push('[common]')
+  lines.push('server_addr = ' + host)
+  lines.push('server_port = 7000')
+  lines.push('token = ' + FRP_TOKEN)
+  lines.push('log_level = info')
+  lines.push('log_file = ' + path.join(frpDir(), 'frpc.log'))
+  lines.push('tls_enable = true')
   for (const t of use) {
     lines.push('')
-    lines.push('[[proxies]]')
-    lines.push('name = "' + String(t.name || ('tunnel' + t.id)).replace(/"/g, '') + '"')
-    lines.push('type = "' + String(t.type || 'tcp') + '"')
-    lines.push('localIP = "' + String(t.local_ip || '127.0.0.1') + '"')
-    lines.push('localPort = ' + Number(t.local_port || 0))
-    if (t.remote) lines.push('remotePort = ' + Number(t.remote))
+    lines.push('[' + String(t.name || ('tunnel' + t.id)).replace(/[\[\]]/g, '') + ']')
+    lines.push('type = ' + String(t.type || 'tcp'))
+    lines.push('local_ip = ' + String(t.local_ip || '127.0.0.1'))
+    lines.push('local_port = ' + Number(t.local_port || 0))
+    if (t.remote) lines.push('remote_port = ' + Number(t.remote))
   }
   return lines.join('\n') + '\n'
 }
@@ -238,7 +239,7 @@ async function startFrp() {
   let cfg = ''
   try { cfg = await buildFrpConfig() } catch (e) { cfg = '' }
   if (!cfg) { frpStatus = { ok: false, msg: '取隧道失败（网络或 token）', addr: '', tunnels: [] }; return }
-  const cfgPath = path.join(frpDir(), 'frpc.toml')
+  const cfgPath = path.join(frpDir(), 'frpc.ini')
   try { fs.writeFileSync(cfgPath, cfg, 'utf8') } catch (e) {
     frpStatus = { ok: false, msg: '写配置失败: ' + e.message, addr: '', tunnels: [] }; return
   }

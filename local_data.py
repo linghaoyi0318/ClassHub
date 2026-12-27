@@ -125,7 +125,7 @@ def default_data():
         "rule_code": DEFAULT_RULE_CODE,
         "swap": {},
         "penalties": {},
-        "cleanup": {"groups": CLEANUP_SEED, "base_date": "2026-12-30", "base_index": 0},
+        "cleanup": {"groups": CLEANUP_SEED, "base_date": "2026-12-30", "base_index": 0, "weekday": 3},
         "grid": _blank_grid(),
         "grid_box": {"r0": 0, "c0": 0, "r1": GRID_ROWS - 1, "c1": GRID_COLS - 1},
         "win_mode": "fullscreen",
@@ -378,15 +378,8 @@ def check_web(pw):
 
 # ---------- 轮换 ----------
 def _active_days_between(d1, d2):
-    if d2 < d1:
-        return -_active_days_between(d2, d1)
-    n = 0
-    cur = d1
-    while cur < d2:
-        cur += datetime.timedelta(days=1)
-        if cur.isoweekday() != 7:
-            n += 1
-    return n
+    # 每天算一天（周日也排）
+    return (d2 - d1).days
 
 
 def today_group_index(rot, today=None, penalties=None):
@@ -394,8 +387,6 @@ def today_group_index(rot, today=None, penalties=None):
     if not groups:
         return None
     today = today or datetime.date.today()
-    if today.isoweekday() == 7:
-        return None
     bd = rot.get("base_date", "")
     bi = rot.get("base_index", 0)
     try:
@@ -509,14 +500,14 @@ def clean_old_swap(data, keep_days=3):
             sw.pop(k, None)
     return data
 
-def _wednesdays_between(d1, d2):
+def _weekdays_between(d1, d2, wd=3):
     if d2 < d1:
-        return -_wednesdays_between(d2, d1)
+        return -_weekdays_between(d2, d1, wd)
     n = 0
     cur = d1
     while cur < d2:
         cur += datetime.timedelta(days=1)
-        if cur.isoweekday() == 3:
+        if cur.isoweekday() == wd:
             n += 1
     return n
 
@@ -533,7 +524,8 @@ def cleanup_for_day(data, day=None):
         base = datetime.date.fromisoformat(bd)
     except Exception:
         base = day
-    delta = _wednesdays_between(base, day)
+    wd = int(c.get("weekday", 3) or 3)
+    delta = _weekdays_between(base, day, wd)
     idx = (bi + delta) % len(groups)
     g = groups[idx]
     if not isinstance(g, dict):

@@ -108,6 +108,7 @@ function penPickClear() {
 const cleanGroups = ref([])
 const cleanBaseDate = ref('')
 const cleanBaseIndex = ref(0)
+const cleanWeekday = ref(3)
 
 const gridLayers = ref([{ name: '图层1', grid: [], box: null }])
 const gridActive = ref(0)
@@ -161,6 +162,28 @@ function delGridLayer() {
   gridLayers.value.splice(gridActive.value, 1)
   switchGridLayer(Math.min(gridActive.value, gridLayers.value.length - 1))
 }
+const gridClip = ref(null)
+function copyGridLayer() {
+  syncActiveLayer()
+  const ly = gridLayers.value[gridActive.value]
+  if (!ly) return
+  gridClip.value = JSON.parse(JSON.stringify({ grid: ly.grid || [], box: ly.box || null }))
+  ElMessage.success('已复制图层')
+}
+function pasteGridLayer() {
+  if (!gridClip.value) {
+    ElMessage.warning('没有可粘贴的图层')
+    return
+  }
+  syncActiveLayer()
+  const ly = gridLayers.value[gridActive.value]
+  if (!ly) return
+  ly.grid = JSON.parse(JSON.stringify(gridClip.value.grid || []))
+  ly.box = gridClip.value.box ? { ...gridClip.value.box } : null
+  form.grid = JSON.parse(JSON.stringify(ly.grid))
+  form.box = ly.box ? { ...ly.box } : { r0: 0, c0: 0, r1: 11, c1: 19 }
+  ElMessage.success('已粘贴到当前图层')
+}
 
 function cleanAddGroup() {
   cleanGroups.value.push({ group: '', tasks: [] })
@@ -191,6 +214,7 @@ function cleanFromData() {
   cleanGroups.value = arr
   cleanBaseDate.value = c.base_date || ''
   cleanBaseIndex.value = Number(c.base_index || 0) || 0
+  cleanWeekday.value = Number(c.weekday || 3) || 3
 }
 async function saveCleanup() {
   const groups = cleanGroups.value.map(g => ({
@@ -201,7 +225,7 @@ async function saveCleanup() {
       return { task: (tk.task || '').trim(), members: cols }
     }).filter(tk => tk.task || tk.members.some(c => c.length))
   })).filter(g => g.group || g.tasks.length)
-  const r = await api.cleanupSet(groups, cleanBaseDate.value, cleanBaseIndex.value)
+  const r = await api.cleanupSet(groups, cleanBaseDate.value, cleanBaseIndex.value, cleanWeekday.value)
   if (r.ok) {
     ElMessage.success('已保存大扫除')
     await loadAll()
@@ -893,7 +917,17 @@ function openSwap() {
 
         <el-tab-pane label="大扫除" name="cleanup">
           <div class="flex items-center gap-2 mb-3">
-            <span class="text-[13px]" style="color: var(--crdb-dim)">起始周三</span>
+            <span class="text-[13px]" style="color: var(--crdb-dim)">每周</span>
+            <el-select v-model="cleanWeekday" size="small" style="width: 80px">
+              <el-option :value="1" label="周一" />
+              <el-option :value="2" label="周二" />
+              <el-option :value="3" label="周三" />
+              <el-option :value="4" label="周四" />
+              <el-option :value="5" label="周五" />
+              <el-option :value="6" label="周六" />
+              <el-option :value="7" label="周日" />
+            </el-select>
+            <span class="text-[13px]" style="color: var(--crdb-dim)">起始日期</span>
             <el-input v-model="cleanBaseDate" size="small" style="width: 130px"
                       placeholder="2026-12-30" />
             <span class="text-[13px]" style="color: var(--crdb-dim)">起始组</span>
@@ -951,6 +985,8 @@ function openSwap() {
             <el-button size="small" @click="addGridLayer">加图层</el-button>
             <el-button size="small" :disabled="gridLayers.length <= 1"
                        @click="delGridLayer">删图层</el-button>
+            <el-button size="small" @click="copyGridLayer">复制</el-button>
+            <el-button size="small" :disabled="!gridClip" @click="pasteGridLayer">粘贴</el-button>
             <el-input v-model="gridLayers[gridActive].name" size="small"
                       placeholder="图层名" style="width: 120px" />
           </div>

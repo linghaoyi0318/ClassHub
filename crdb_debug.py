@@ -12,6 +12,10 @@ BASE = "http://127.0.0.1:8791"
 TOKEN = ""
 
 
+# 不走系统代理（127.0.0.1 走代理会超时）
+_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def api(method, path, body=None):
     url = BASE + path
     data = None
@@ -19,7 +23,7 @@ def api(method, path, body=None):
         data = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=6) as r:
+    with _NO_PROXY.open(req, timeout=6) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
 
@@ -73,6 +77,7 @@ class App:
         self.info.pack(fill="both", expand=True)
 
         ttk.Button(root, text="刷新（看目前状态）", command=self.refresh).pack(pady=4)
+        ttk.Button(root, text="看明天", command=self.show_tomorrow).pack(pady=2)
 
         pwf = ttk.Frame(root, padding=8)
         pwf.pack(fill="x")
@@ -187,6 +192,21 @@ class App:
                 messagebox.showerror("失败", str(r))
         except Exception as e:
             messagebox.showerror("失败", str(e))
+
+    def show_tomorrow(self):
+        self.info.delete("1.0", "end")
+        try:
+            t = api("GET", "/api/today")
+        except Exception as e:
+            self.info.insert("end", "连不上后端\n%s" % e)
+            return
+        tm = t.get("tomorrow") or {}
+        self.info.insert("end", "明天：%s\n" % tm.get("date"))
+        if tm.get("group_no"):
+            self.info.insert("end", "第 %s 组\n" % tm.get("group_no"))
+        tk_ = tm.get("tasks") or {}
+        for k in ("扫", "拖", "倒"):
+            self.info.insert("end", "%s：%s\n" % (k, "，".join(tk_.get(k, []) or [])))
 
     def refresh(self):
         self.info.delete("1.0", "end")

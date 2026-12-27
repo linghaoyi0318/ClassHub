@@ -16,7 +16,7 @@ try:
 except Exception:
     HAS_PIL = False
 
-APP_VERSION = "2.7.2"
+APP_VERSION = "2.7.5"
 CRDB1_DIR_KEY = "crdb1_backup"
 
 
@@ -160,14 +160,13 @@ def day_view(data, day):
         "grid_box": d.get("grid_box") or {"r0": 0, "c0": 0, "r1": 9, "c1": 9},
         "swap": (d.get("swap") or {}).get(today.isoformat(), []),
     }
-    if today.isoweekday() == 3:
+    cwd = int((d.get("cleanup") or {}).get("weekday", 3) or 3)
+    if today.isoweekday() == cwd:
         cg = LD.cleanup_for_day(d, today)
         if cg:
             out["cleanup_group"] = cg["group"]
             out["cleanup_tasks"] = cg["tasks"]
             out["cleanup_index"] = cg["index"]
-    if out["is_sunday"]:
-        return out
     pen = LD.penalty_for(d, today)
     if pen:
         out["is_penalty"] = True
@@ -584,7 +583,17 @@ class Handler(BaseHTTPRequestHandler):
             base_index = body.get("base_index")
             if base_index is None:
                 base_index = old.get("base_index", 0)
-            d["cleanup"] = {"groups": out, "base_date": base_date, "base_index": int(base_index or 0)}
+            wd = body.get("weekday")
+            if wd is None:
+                wd = old.get("weekday", 3)
+            try:
+                wd = int(wd)
+            except Exception:
+                wd = 3
+            if wd < 1 or wd > 7:
+                wd = 3
+            d["cleanup"] = {"groups": out, "base_date": base_date,
+                             "base_index": int(base_index or 0), "weekday": wd}
             LD.save_data(d)
             send_json(self, {"ok": True})
             return
@@ -890,7 +899,6 @@ async function load(){
   if (tab === 'labor') {
     const t = await api('/api/w/today')
     document.getElementById('title').textContent = (t.class_name || '') + ' · 今日扫地'
-    if (t.is_sunday) { pg.innerHTML = '<div class="row">今天是周日，没有卫生安排</div>'; return }
     let h = ''
     if (t.group_no) h += '<div class="dim">第 ' + t.group_no + ' 组</div>'
     const tk = t.tasks || {}
