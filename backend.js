@@ -610,8 +610,16 @@ function start() {
   try {
     const d = LD.loadData()
     const wp = parseInt(d.web_port, 10) || 25565
-    const web = http.createServer((req, res) => {
-      handleGet(req, res, (new URL(req.url, 'http://x')).pathname, {}).catch(() => {})
+    const web = http.createServer(async (req, res) => {
+      try {
+        const u = new URL(req.url, 'http://x')
+        const p = u.pathname
+        if (req.method === 'GET') return await handleGet(req, res, p, {})
+        if (req.method === 'POST') return await handlePost(req, res, p, {})
+        sendJson(res, { error: 'method' }, 405)
+      } catch (e) {
+        try { sendJson(res, { ok: false, error: String(e) }, 500) } catch (e2) { /* ignore */ }
+      }
     })
     web.listen(wp, '0.0.0.0', () => console.log('CRDB web on 0.0.0.0:' + wp))
   } catch (e) { console.error('[web] start failed:', e) }
