@@ -17,19 +17,7 @@ jobs:
         with:
           node-version: '20'
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
 
-      - name: Install Python deps
-        run: pip install pyinstaller pillow
-
-      - name: Build backend.exe
-        shell: pwsh
-        run: |
-          Remove-Item -Recurse -Force backend -ErrorAction SilentlyContinue
-          mkdir backend
-          pyinstaller --onefile --noconsole --name backend --distpath backend --workpath build_py backend.py
 
       - name: Install Node deps
         run: npm install --registry=https://registry.npmjs.org --no-audit --no-fund
@@ -39,11 +27,6 @@ jobs:
 
       - name: Build Electron app
         run: npx electron-builder --win --x64 --publish never
-
-      - name: Build debug exe
-        shell: pwsh
-        run: |
-          pyinstaller --onefile --noconsole --name CRDB-Debug --workpath build_dbg --distpath release\win-unpacked crdb_debug.py
 
       - name: Zip win-unpacked
         shell: pwsh

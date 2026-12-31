@@ -1,4 +1,4 @@
-# CRDB · ClassHub
+# CRDB · Classroom Dashboard
 
 教室白板上用的值日公示看板。**当前版本 v2.7.2**。
 

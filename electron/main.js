@@ -97,53 +97,23 @@ function probeBackend(cb, tries) {
   req.on('timeout', () => { req.destroy() })
 }
 
+let backendSrv = null
 function startBackend(cb) {
   backendUrl = null
-  const cands = backendCandidates()
-  const pick = cands[0]
-  if (!pick) {
-    console.error('backend not found')
-    cb && cb(false)
-    return
-  }
-  const dir = path.dirname(pick.file)
-  const args = [String(BACKEND_PORT)]
-  let cmd = pick.file
-  let spawnArgs = args
-  if (!pick.exe) {
-    cmd = findPython()
-    spawnArgs = ['-u', pick.file, String(BACKEND_PORT)]
-  }
-
   try {
-    backendProc = spawn(cmd, spawnArgs, {
-      cwd: dir,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe']
-    })
+    const bk = require(path.join(__dirname, '..', 'backend.js'))
+    if (backendSrv) { cb && cb(true); return }
+    backendSrv = bk.start()
   } catch (e) {
-    console.error('spawn failed', e)
+    console.error('backend start failed:', e)
     cb && cb(false)
     return
   }
-
-  backendProc.stdout.on('data', d => {
-    console.log('[backend]', d.toString().trim())
-  })
-  backendProc.stderr.on('data', d => {
-    console.error('[backend err]', d.toString().trim())
-  })
-  backendProc.on('exit', code => {
-    console.log('[backend] exited', code)
-    backendProc = null
-  })
-
   probeBackend(ok => {
     console.log('[backend] ready:', ok)
     cb && cb(ok)
   })
 }
-
 function killByPort() {
   // 老版本留下的后端还占着 8791，新版本启动时打不通，退出时顺手清掉
   if (process.platform !== 'win32') return
@@ -279,18 +249,9 @@ function stopFrp() {
 }
 
 function stopBackend() {
-  if (backendProc) {
-    try {
-      if (process.platform === 'win32') {
-        require('child_process').execFileSync('taskkill',
-          ['/F', '/T', '/PID', String(backendProc.pid)],
-          { stdio: 'ignore', windowsHide: true, timeout: 5000 })
-      } else {
-        backendProc.kill()
-      }
-    } catch (e) { /* ignore */ }
-    backendProc = null
-  }
+  try {
+    if (backendSrv) { backendSrv.close(); backendSrv = null }
+  } catch (e) { /* ignore */ }
   killByPort()
 }
 

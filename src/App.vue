@@ -100,11 +100,18 @@ async function loadAll(retry = 6) {
   }
 }
 
+const newMsgSignal = ref(null)
+let _lastMsgCount = -1
 async function refreshToday() {
   try {
     today.value = await api.getToday()
     const m = await api.getMessages()
-    messages.value = m.messages || []
+    const arr = m.messages || []
+    if (_lastMsgCount >= 0 && arr.length > _lastMsgCount) {
+      newMsgSignal.value = { at: Date.now(), text: arr[arr.length - 1] || '' }
+    }
+    _lastMsgCount = arr.length
+    messages.value = arr
   } catch (e) { /* 静默 */ }
 }
 
@@ -142,7 +149,7 @@ watch(
 const guideTab = ref('')
 const guideTabOn = ref(false)
 
-provide('crdb', { data, today, messages, isAdmin, refreshToday, loadAll, loadBg, api,
+provide('crdb', { data, today, messages, isAdmin, refreshToday, loadAll, loadBg, api, newMsgSignal,
   guideTab, guideTabOn })
 
 watch(isDark, applyTheme)
@@ -204,7 +211,7 @@ function afterUpdateClose() {
 }
 
 const GUIDE_PAGES = ['qa', 'board', 'rules', 'settings', 'about']
-const GUIDE_TABS = ['basic', 'text', 'rule', 'rot', 'penalty', 'cleanup',
+const GUIDE_TABS = ['basic', 'text', 'rot', 'penalty', 'cleanup',
   'faq', 'rules', 'grid', 'win', 'web']
 
 let guideTimers = []
@@ -312,7 +319,11 @@ async function exitApp() {
 </script>
 
 <template>
-  <div class="flex flex-col h-full relative crdb-root" :class="{ 'has-bg': !!bg }" :style="[rootStyle]">
+  <div class="flex flex-col h-full relative crdb-root" :class="{ 'has-bg': !!bg, 'festival-newyear': data?.festival === 'newyear' }" :style="[rootStyle]">
+    <template v-if="data?.festival === 'newyear'">
+      <div class="lantern lantern-l"></div>
+      <div class="lantern lantern-r"></div>
+    </template>
     <div v-if="bg" class="crdb-bg-layer" :style="[bgStyle]"></div>
     <div class="flex flex-col h-full relative crdb-veil">
       <div class="drag-region px-7 pt-5 pb-3 shrink-0">
@@ -385,7 +396,7 @@ async function exitApp() {
     </div>
 
       <div class="absolute bottom-1.5 right-3 text-[12px] select-none pointer-events-none"
-           style="color: var(--crdb-dim)">V2.7.5</div>
+           style="color: var(--crdb-dim)">V2.8.0</div>
 
     <div v-if="guideLock" class="guide-block"></div>
     <div v-if="guideTip" class="guide-tip-line">{{ guideTip }}</div>

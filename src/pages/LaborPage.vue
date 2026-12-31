@@ -1,7 +1,7 @@
 <script setup>
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
 
-const { data, today } = inject('crdb')
+const { data, today, newMsgSignal } = inject('crdb')
 
 const TASKS = ['扫', '拖', '倒']
 const COLOR_MAP = {
@@ -13,6 +13,10 @@ const COLOR_MAP = {
 }
 
 const zoom = ref('')
+const quote = computed(() => today.value?.quote || '')
+watch(newMsgSignal, (v) => {
+  if (v && v.text) zoom.value = 'today'
+})
 
 const timeLine = computed(() => {
   const slots = data.value?.time_slots || []
@@ -62,14 +66,13 @@ function stepLayer(d) {
 
 const isPenalty = computed(() => !!today.value?.is_penalty)
 
-const isWednesday = computed(() => today.value?.weekday === 3)
 const cleanupTasks = computed(() => today.value?.cleanup_tasks || [])
-const hasCleanup = computed(() => isWednesday.value && cleanupTasks.value.length > 0)
+const hasCleanup = computed(() => cleanupTasks.value.length > 0)
 
 const tmCleanup = computed(() => {
   const t = tm.value
   if (!t) return []
-  return t.weekday === 3 ? (t.cleanup_tasks || []) : []
+  return t.cleanup_tasks || []
 })
 const tmHasCleanup = computed(() => tmCleanup.value.length > 0)
 function taskWho(tk) {
@@ -80,7 +83,6 @@ function taskWho(tk) {
 }
 
 const emptyReason = computed(() => {
-  if (today.value?.is_sunday) return '今天是周日，没有卫生安排'
   if (isPenalty.value) return ''
   if (!today.value?.group_no) return '轮换池为空，请到设置里导入名单'
   return ''
@@ -89,7 +91,6 @@ const tm = computed(() => today.value?.tomorrow || null)
 const tomorrowReason = computed(() => {
   const t = tm.value
   if (!t) return ''
-  if (t.is_sunday) return '明天是周日，没有卫生安排'
   if (t.is_penalty) return ''
   if (!t.group_no) return '轮换池为空'
   return ''
@@ -241,6 +242,9 @@ onMounted(() => {
       </div>
     </template>
 
+    <div v-if="quote" class="crdb-fs py-2" style="color: var(--crdb-dim)">
+      「{{ quote }}」
+    </div>
     <transition name="zoom">
       <div v-if="zoomData" class="zoom-layer">
         <div class="zoom-inner">

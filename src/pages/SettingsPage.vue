@@ -192,7 +192,7 @@ function cleanRemoveGroup(i) {
   cleanGroups.value.splice(i, 1)
 }
 function cleanAddTask(gi) {
-  cleanGroups.value[gi].tasks.push({ task: '', c1: '', c2: '', c3: '' })
+  cleanGroups.value[gi].tasks.push({ task: '', text: '' })
 }
 function cleanRemoveTask(gi, ti) {
   cleanGroups.value[gi].tasks.splice(ti, 1)
@@ -203,12 +203,8 @@ function cleanFromData() {
     group: g.group || '',
     tasks: (g.tasks || []).map(tk => {
       const m = tk.members || []
-      return {
-        task: tk.task || '',
-        c1: (m[0] || []).join(','),
-        c2: (m[1] || []).join(','),
-        c3: (m[2] || []).join(',')
-      }
+      const flat = (m.length && Array.isArray(m[0])) ? m[0] : m
+      return { task: tk.task || '', text: (flat || []).join(',') }
     })
   }))
   cleanGroups.value = arr
@@ -219,11 +215,10 @@ function cleanFromData() {
 async function saveCleanup() {
   const groups = cleanGroups.value.map(g => ({
     group: (g.group || '').trim(),
-    tasks: (g.tasks || []).map(tk => {
-      const cols = [tk.c1, tk.c2, tk.c3].map(v =>
-        String(v || '').replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean))
-      return { task: (tk.task || '').trim(), members: cols }
-    }).filter(tk => tk.task || tk.members.some(c => c.length))
+    tasks: (g.tasks || []).map(tk => ({
+      task: (tk.task || '').trim(),
+      members: String(tk.text || '').replace(/，/g, ',').split(',').map(x => x.trim()).filter(Boolean)
+    })).filter(tk => tk.task || tk.members.length)
   })).filter(g => g.group || g.tasks.length)
   const r = await api.cleanupSet(groups, cleanBaseDate.value, cleanBaseIndex.value, cleanWeekday.value)
   if (r.ok) {
@@ -310,6 +305,7 @@ const form = reactive({
   bg_opacity: 100,
   alarms: [],
   theme: 'dark',
+  festival: '',
   web_pw: '1234',
   web_port: 8080
 })
@@ -354,6 +350,7 @@ function fill() {
   form.bg_opacity = Number(d.bg_opacity ?? 100)
   form.alarms = (d.alarms || []).map(a => ({ time: a.time || '17:30', enabled: !!a.enabled }))
   form.theme = d.ui_theme || 'dark'
+  form.festival = d.festival || ''
   form.web_pw = String(d.web_pw ?? '1234')
   form.web_port = Number(d.web_port ?? 8080)
   cleanFromData()
@@ -508,6 +505,7 @@ async function save() {
     bg_opacity: Number(form.bg_opacity),
     alarms: form.alarms.map(a => ({ enabled: !!a.enabled, time: a.time || '17:30' })),
     ui_theme: form.theme,
+    festival: form.festival || '',
     web_pw: form.web_pw || '1234',
     web_port: Number(form.web_port) || 8080
   }
@@ -842,15 +840,6 @@ function openSwap() {
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="分工" name="rule">
-          <div class="flex items-center gap-2 mb-2">
-            <el-button size="small" @click="resetRule">恢复默认</el-button>
-            <el-button size="small" @click="testRule">试跑</el-button>
-            <span class="text-[13px]" style="color: var(--crdb-dim)">{{ ruleMsg }}</span>
-          </div>
-          <el-input v-model="form.rule_code" type="textarea" :rows="20"
-                    class="code" spellcheck="false" />
-        </el-tab-pane>
 
         <el-tab-pane label="轮换" name="rot">
           <div class="flex items-center gap-3 mb-3">
@@ -953,12 +942,8 @@ function openSwap() {
                       @click="cleanRemoveTask(gi, ti)">删</span>
               </div>
               <div class="flex items-center gap-2">
-                <el-input v-model="tk.c1" size="small" style="width: 190px"
-                          placeholder="第一列 人名" />
-                <el-input v-model="tk.c2" size="small" style="width: 190px"
-                          placeholder="第二列 人名" />
-                <el-input v-model="tk.c3" size="small" style="width: 190px"
-                          placeholder="第三列 人名" />
+                <el-input v-model="tk.text" size="small" style="width: 560px"
+                          placeholder="人名，逗号分隔" />
               </div>
             </div>
           </div>
@@ -998,6 +983,11 @@ function openSwap() {
           <el-radio-group v-model="form.theme" class="mb-4">
             <el-radio-button label="dark">深色</el-radio-button>
             <el-radio-button label="light">浅色</el-radio-button>
+          </el-radio-group>
+          <div class="text-[14px] mb-1">节日主题</div>
+          <el-radio-group v-model="form.festival" class="mb-4">
+            <el-radio-button label="">无</el-radio-button>
+            <el-radio-button label="newyear">新年（红 + 灯笼）</el-radio-button>
           </el-radio-group>
 <div class="text-[14px] mb-1">背景图</div>
           <div class="flex items-center gap-2 mb-3">
