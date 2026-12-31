@@ -1,16 +1,19 @@
 <script setup>
+import { inject } from 'vue'
+import LinkText from '../components/LinkText.vue'
+const { data } = inject('crdb')
 </script>
 
 <template>
   <div>
-    <div class="crdb-fs mb-2">关于</div>
+    <div class="crdb-fs mb-2">{{ data?.ui_text?.page_about_title || '关于' }}</div>
     <div style="height: 1px; background: var(--crdb-line)"></div>
 
-    <div class="crdb-fs py-3">班级白板仪表</div>
+    <div class="crdb-fs py-3">{{ data?.ui_text?.about_tagline || '班级白板仪表' }}</div>
 
     <div class="crdb-fs mt-2">仓库地址</div>
-    <div class="crdb-fs" style="color: var(--crdb-accent); word-break: break-all">
-      https://github.com/linghaoyi0318/Classroom-Dashboard
+    <div class="crdb-fs" style="word-break: break-all">
+      <LinkText text="https://github.com/linghaoyi0318/Classroom-Dashboard" />
     </div>
 
     <div class="crdb-fs mt-2">制作流程</div>

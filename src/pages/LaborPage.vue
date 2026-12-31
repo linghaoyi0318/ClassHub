@@ -1,7 +1,7 @@
 <script setup>
 import { computed, inject, onMounted, ref, watch } from 'vue'
 
-const { data, today, newMsgSignal } = inject('crdb')
+const { data, today, newMsgSignal, alarmOn } = inject('crdb')
 
 const TASKS = ['扫', '拖', '倒']
 const COLOR_MAP = {
@@ -164,12 +164,13 @@ onMounted(() => {
 </script>
 <template>
   <div>
+    <div class="crdb-fs mb-2">{{ timeLine }}</div>
     <div class="flex items-baseline gap-3 mb-1">
       <div class="crdb-fs">{{ isPenalty ? '罚扫名单' : '今日扫地' }}</div>
+      <div v-if="alarmOn" class="crdb-fs alarm-note">扫地时间到，请以下同学完成任务</div>
       <div v-if="!emptyReason" class="text-[13px] cursor-pointer select-none zoom-btn"
            style="color: var(--crdb-dim)" @click="open('today')">放大</div>
     </div>
-    <div class="crdb-fs mb-2">{{ timeLine }}</div>
     <div class="mb-3" style="height: 1px; background: var(--crdb-line)"></div>
     <div v-if="emptyReason" class="crdb-fs py-3">{{ emptyReason }}</div>
     <template v-else-if="hasCleanup">
@@ -242,9 +243,6 @@ onMounted(() => {
       </div>
     </template>
 
-    <div v-if="quote" class="crdb-fs py-2" style="color: var(--crdb-dim)">
-      「{{ quote }}」
-    </div>
     <transition name="zoom">
       <div v-if="zoomData" class="zoom-layer">
         <div class="zoom-inner">
@@ -328,8 +326,8 @@ onMounted(() => {
 .zoom-exit {
   position: fixed;
   left: 32px;
-  bottom: 26px;
-  font-size: 15px;
+  bottom: 80px;
+  font-size: 22px;
   cursor: pointer;
   color: var(--crdb-dim);
   user-select: none;

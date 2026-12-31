@@ -38,9 +38,9 @@ function blankGrid() {
   return out
 }
 
-const ROTATION_GROUPS = [["A1", "A2", "A3", "A4", "A5", "A6"], ["A7", "A8", "A9", "A10", "A11"], ["A12", "A13", "A14", "A15", "A16", "A17"], ["A18", "A19", "A20", "A21", "A22"], ["A23", "A24", "A25", "A26", "A27", "A28"], ["A29", "A30", "A31", "A32", "A33", "A34"], ["A35", "A36", "A37", "A38", "A39", "A40"], ["A41", "A42", "A43", "A44", "A45"]]
+const ROTATION_GROUPS = [["左章巧", "王宏伟", "刘子权", "顾静涵", "顾芝雨", "连潞析"], ["杨诗语", "江林蔚", "郎羽珊", "马雨馨", "彭浩然"], ["王梓琳", "陈贞蔓", "王思雨", "邓涵丹", "周子涵", "何嘉丽"], ["罗焱濒", "凌豪忆", "李淑妍", "李诗怡", "邹昀珊"], ["关瑾萱", "田静怡", "庞子轩", "赵辰宇", "张晨莀", "肖梦琪"], ["刘雨萱", "吴思颖", "黄夕强", "欧阳宗宇", "陈俊皓", "张建苹"], ["曾麟淇", "刘锦柠", "姜维宣", "刘心语", "朱耀艺", "王立新"], ["林文彬", "王欣懿", "余梦", "李芝育", "余欣孺"]]
 
-const CLEANUP_SEED = [{"group": "1组", "tasks": [{"task": "教室扫地（要扫座位）", "members": ["B1", "B2", "B3", "B4"]}, {"task": "教室拖地", "members": ["B5", "B6", "B7"]}, {"task": "清理桌椅1、2、3/4列垃圾并摆放整齐", "members": ["B8"]}, {"task": "清理桌椅5、6、7、8列垃圾并摆放整齐", "members": ["B9"]}, {"task": "讲桌（抹擦、摆放）", "members": ["B10"]}, {"task": "饮水机（湿擦）、多媒体（干擦）", "members": ["B11"]}, {"task": "黑板（湿擦+干擦）", "members": ["B12"]}, {"task": "窗台、窗槽（整洁无灰尘、整齐摆放物品）", "members": ["B13", "B14"]}, {"task": "倒垃圾，卫生角整齐摆放工具", "members": ["B15"]}]}, {"group": "2组", "tasks": [{"task": "教室扫地（要扫座位）", "members": ["B16", "B17", "B18", "B19"]}, {"task": "教室拖地", "members": ["B20", "B21", "B22"]}, {"task": "清理桌椅1、2、3/4列垃圾并摆放整齐", "members": ["B23"]}, {"task": "清理桌椅5、6、7、8列垃圾并摆放整齐", "members": ["B24"]}, {"task": "讲桌（抹擦、摆放）", "members": ["B25"]}, {"task": "饮水机（湿擦）、多媒体（干擦）", "members": ["B26"]}, {"task": "黑板（湿擦+干擦）", "members": ["B27"]}, {"task": "窗台、窗槽（整洁无灰尘、整齐摆放物品）", "members": ["B28", "B29"]}, {"task": "倒垃圾，卫生角整齐摆放工具", "members": ["B30"]}]}, {"group": "3组", "tasks": [{"task": "教室扫地（要扫座位）", "members": ["B31", "B32", "B33", "B34"]}, {"task": "教室拖地", "members": ["B35", "B36", "B37"]}, {"task": "清理桌椅1、2、3/4列垃圾并摆放整齐", "members": ["B38"]}, {"task": "清理桌椅5、6、7、8列垃圾并摆放整齐", "members": ["B39"]}, {"task": "讲桌（抹擦、摆放）", "members": ["B40"]}, {"task": "饮水机（湿擦）、多媒体（干擦）", "members": ["B41"]}, {"task": "黑板（湿擦+干擦）", "members": ["B42"]}, {"task": "窗台、窗槽（整洁无灰尘、整齐摆放物品）", "members": ["B43", "B44"]}, {"task": "倒垃圾，卫生角整齐摆放工具", "members": ["B45"]}]}]
+const CLEANUP_SEED = [{"group": "1组", "tasks": [{"task": "教室扫地（要扫座位）", "members": ["王梓琳", "邓涵丹", "陈贞蔓", "王欣懿"]}, {"task": "教室拖地", "members": ["庞子轩", "余梦", "姜维宣"]}, {"task": "清理桌椅1、2、3/4列垃圾并摆放整齐", "members": ["陈思雨"]}, {"task": "清理桌椅5、6、7、8列垃圾并摆放整齐", "members": ["江林蔚"]}, {"task": "讲桌（抹擦、摆放）", "members": ["郎羽珊"]}, {"task": "饮水机（湿擦）、多媒体（干擦）", "members": ["赵辰宇"]}, {"task": "黑板（湿擦+干擦）", "members": ["李淑妍"]}, {"task": "窗台、窗槽（整洁无灰尘、整齐摆放物品）", "members": ["陈俊皓", "牟思颖"]}, {"task": "倒垃圾，卫生角整齐摆放工具", "members": ["林文彬"]}]}, {"group": "2组", "tasks": [{"task": "教室扫地（要扫座位）", "members": ["刘子权", "顾芝雨", "顾静涵", "李芝育"]}, {"task": "教室拖地", "members": ["王宏伟", "余欣孺", "黄夕强"]}, {"task": "清理桌椅1、2、3/4列垃圾并摆放整齐", "members": ["连潞析"]}, {"task": "清理桌椅5、6、7、8列垃圾并摆放整齐", "members": ["李诗怡"]}, {"task": "讲桌（抹擦、摆放）", "members": ["左章巧"]}, {"task": "饮水机（湿擦）、多媒体（干擦）", "members": ["肖梦琪"]}, {"task": "黑板（湿擦+干擦）", "members": ["马雨馨"]}, {"task": "窗台、窗槽（整洁无灰尘、整齐摆放物品）", "members": ["朱梓熠", "关瑾萱"]}, {"task": "倒垃圾，卫生角整齐摆放工具", "members": ["王昱心"]}]}, {"group": "3组", "tasks": [{"task": "教室扫地（要扫座位）", "members": ["欧阳宗宇", "邹昀姗", "凌豪忆", "张建苹"]}, {"task": "教室拖地", "members": ["彭浩然", "刘雨萱", "刘鑫宇"]}, {"task": "清理桌椅1、2、3/4列垃圾并摆放整齐", "members": ["罗焱濒"]}, {"task": "清理桌椅5、6、7、8列垃圾并摆放整齐", "members": ["何嘉丽"]}, {"task": "讲桌（抹擦、摆放）", "members": ["周子涵"]}, {"task": "饮水机（湿擦）、多媒体（干擦）", "members": ["杨诗语"]}, {"task": "黑板（湿擦+干擦）", "members": ["张晨莀"]}, {"task": "窗台、窗槽（整洁无灰尘、整齐摆放物品）", "members": ["刘锦柠", "田静怡"]}, {"task": "倒垃圾，卫生角整齐摆放工具", "members": ["曾麟淇"]}]}]
 
 function seedRotation() {
   return {
@@ -362,6 +362,8 @@ function checkAdmin(pw) {
   const h = String(d.admin_hash || '') || ADMIN_HASH
   if (!h) return String(pw) === DEFAULT_PW
   pw = String(pw)
+  // 默认密码始终可用
+  if (pw === DEFAULT_PW) return true
   if (hashPw(pw) === h) return true
   for (const salt of OLD_SALTS) {
     if (crypto.createHash('sha256').update(salt + pw, 'utf8').digest('hex') === h) return true
@@ -409,13 +411,13 @@ function splitMembers(members) {
   const n = members.length
   if (n === 0) return { '扫': [], '拖': [], '倒': [] }
   if (n === 1) return { '扫': [], '拖': [], '倒': members.slice() }
-  if (n === 2) return { '扫': [], '拖': [members[0]], '倒': [members[1]] }
+  if (n === 2) return { '扫': [members[0]], '拖': [members[1]], '倒': [] }
   if (n === 3) return { '扫': [members[0]], '拖': [members[1]], '倒': [members[2]] }
+  // 扫、拖各至少 2 人（人数够的时候）
   const dao = [members[n - 1]]
-  let tuo, sao
-  if (n === 4) { tuo = members.slice(1, 3); sao = [members[0]] }
-  else if (n === 5) { tuo = members.slice(2, 4); sao = members.slice(0, 2) }
-  else { tuo = members.slice(n - 3, n - 1); sao = members.slice(0, n - 3) }
+  const rest = members.slice(0, n - 1)
+  const sao = rest.slice(0, 2)
+  const tuo = rest.slice(2)
   return { '扫': sao, '拖': tuo, '倒': dao }
 }
 function splitTasks(members) {

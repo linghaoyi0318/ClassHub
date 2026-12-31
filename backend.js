@@ -4,7 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const LD = require('./local_data.js')
 
-const APP_VERSION = '2.8.4'
+const APP_VERSION = '2.8.5'
 const PORT = 8791
 const REPO = 'linghaoyi0318/Classroom-Dashboard'
 
@@ -101,9 +101,9 @@ function releaseUrls() {
   const base = 'api.github.com/repos/' + REPO + '/releases/latest'
   return [
     ['github', 'https://' + base],
-    ['ghfast', 'https://ghfast.top/https://' + base],
+    ['ghproxy.net', 'https://ghproxy.net/https://' + base],
     ['gh-proxy', 'https://gh-proxy.com/https://' + base],
-    ['jsdelivr', 'https://cdn.jsdelivr.net/gh/' + REPO + '@latest/release.json']
+    ['gh-proxy.cc', 'https://gh-proxy.cc/https://' + base]
   ]
 }
 function fetchJson(url, timeoutMs) {
@@ -149,35 +149,52 @@ async function checkUpdate() {
   info.mirror = first.name
   info.ms = first.ms
   info.ok = true
-  // 下载源：镜像 + github 直连，现场探测能不能用并记下耗时
+  // 下载源：镜像 + github 直连，现场测下载速度
   const dl = []
   if (info.asset) {
-    dl.push({ name: 'gh-proxy', url: 'https://gh-proxy.com/' + info.asset })
     dl.push({ name: 'ghproxy.net', url: 'https://ghproxy.net/' + info.asset })
-    dl.push({ name: 'ghfast', url: 'https://ghfast.top/' + info.asset })
+    dl.push({ name: 'gh-proxy', url: 'https://gh-proxy.com/' + info.asset })
+    dl.push({ name: 'gh-proxy.cc', url: 'https://gh-proxy.cc/' + info.asset })
     dl.push({ name: 'github', url: info.asset })
   }
   if (!dl.length) { info.downloads = []; return info }
   const probed = await Promise.all(dl.map(async (x) => {
-    const t0 = Date.now()
-    const ok = await probeUrl(x.url, 2500)
-    return { ...x, ok, probe_ms: Date.now() - t0 }
+    const r = await probeUrl(x.url, 6000)
+    return { ...x, ok: r.ok, probe_ms: r.ms, kbps: r.kbps }
   }))
-  // 镜像优先（github 直连国内太慢，永远放最后），同组里按探测耗时排；探测失败的放最后
+  // 镜像优先（github 直连国内太慢，永远放最后），同组里按下载速度排；失败的放最后
   const rank = (x) => (x.name === 'github' ? 1 : 0)
-  probed.sort((a, b) => (Number(!a.ok) - Number(!b.ok)) || (rank(a) - rank(b)) || (a.probe_ms - b.probe_ms))
-  info.downloads = probed.map(x => ({ name: x.name, url: x.url, ok: x.ok, probe_ms: x.probe_ms }))
+  probed.sort((a, b) => (Number(!a.ok) - Number(!b.ok)) || (rank(a) - rank(b)) || (b.kbps - a.kbps))
+  info.downloads = probed.map(x => ({ name: x.name, url: x.url, ok: x.ok, kbps: x.kbps }))
   return info
 }
+// 测下载速度：下 256KB 看用时
 function probeUrl(url, timeoutMs) {
   return new Promise((resolve) => {
     const https = require('https')
-    const req = https.get(url, { timeout: timeoutMs || 2500, headers: { 'User-Agent': 'CRDB-Probe/' + APP_VERSION, 'Range': 'bytes=0-0' } }, (r) => {
-      r.resume()
-      resolve(r.statusCode >= 200 && r.statusCode < 400)
+    const t0 = Date.now()
+    let got = 0
+    const limit = 262144
+    const req = https.get(url, {
+      timeout: timeoutMs || 6000,
+      headers: { 'User-Agent': 'CRDB-Probe/' + APP_VERSION, 'Range': 'bytes=0-' + (limit - 1) }
+    }, (r) => {
+      if (r.statusCode >= 400) { r.resume(); resolve({ ok: false, kbps: 0, ms: Date.now() - t0 }); return }
+      r.on('data', (c) => {
+        got += c.length
+        if (got >= limit) {
+          const ms = Date.now() - t0
+          r.destroy()
+          resolve({ ok: true, kbps: Math.round(got / 1024 / (ms / 1000)), ms })
+        }
+      })
+      r.on('end', () => {
+        const ms = Date.now() - t0
+        resolve({ ok: got > 0, kbps: got ? Math.round(got / 1024 / Math.max(0.001, ms / 1000)) : 0, ms })
+      })
     })
-    req.on('timeout', () => { req.destroy(); resolve(false) })
-    req.on('error', () => resolve(false))
+    req.on('timeout', () => { req.destroy(); resolve({ ok: false, kbps: 0, ms: Date.now() - t0 }) })
+    req.on('error', () => resolve({ ok: false, kbps: 0, ms: Date.now() - t0 }))
   })
 }
 
@@ -446,7 +463,22 @@ async function handlePostMore(req, res, p, q, body) {
     return true
   }
   if (p === '/api/template') {
-    sendJson(res, { ok: true, text: '' })
+    const kind = String(body.kind || 'roster')
+    let t
+    if (kind === 'roster') {
+      t = { crdb: 1, type: 'roster',
+        groups: [['A1', 'A2', 'A3', 'A4', 'A5'], ['B1', 'B2', 'B3', 'B4'], ['C1', 'C2', 'C3', 'C4', 'C5'], ['D1', 'D2', 'D3', 'D4']],
+        base_date: LD.fmtDate(LD.todayDateObj()), base_index: 1 }
+    } else {
+      const d = LD.defaultData()
+      t = { crdb: 1, type: 'settings', settings: {
+        class_name: d.class_name || '', ui_text: d.ui_text || {}, time_slots: d.time_slots || [],
+        check_time: d.check_time || '', rule_code: d.rule_code || '', grid: d.grid || [],
+        grid_box: d.grid_box || {}, penalties: {}, faq: [], rules: [],
+        web_pw: '1234', web_port: 25565, ui_theme: 'dark',
+        win_mode: 'fullscreen', win_size: '1280x800' } }
+    }
+    sendJson(res, { ok: true, kind, data: JSON.stringify(t, null, 2) })
     return true
   }
   if (p === '/api/background_clear') {

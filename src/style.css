@@ -95,3 +95,75 @@ html.dark .crdb-card {
   font-size: var(--crdb-font-size, 21px);
   line-height: 1.5;
 }
+/* 新年主题（festival=newyear） */
+.festival-newyear {
+  --crdb-bg: #7c0f0f;
+  --crdb-card: #8d1a1a;
+  --crdb-card2: #9e2424;
+  --crdb-line: #c0353a;
+  --crdb-text: #ffe9b3;
+  --crdb-dim: #e8b46b;
+  --crdb-accent: #ffd166;
+}
+html:not(.dark) .festival-newyear {
+  --crdb-bg: #a61b1b;
+  --crdb-text: #fff4d6;
+  --crdb-dim: #ffd79a;
+  --crdb-line: #d04a43;
+  --crdb-accent: #ffd166;
+}
+.festival-newyear .lantern {
+  position: absolute;
+  top: -8px;
+  width: 54px;
+  height: 72px;
+  border-radius: 50% / 45%;
+  background: radial-gradient(circle at 50% 40%, #ff4d4d 0%, #d01c1c 60%, #8f1010 100%);
+  box-shadow: 0 0 22px rgba(255, 90, 60, 0.7), inset 0 0 12px rgba(255, 200, 120, 0.35);
+  pointer-events: none;
+  z-index: 1;
+  animation: lantern-sway 3.6s ease-in-out infinite alternate;
+}
+.festival-newyear .lantern::before {
+  content: "";
+  position: absolute;
+  top: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 2px;
+  height: 14px;
+  background: #ffd166;
+}
+.festival-newyear .lantern::after {
+  content: "";
+  position: absolute;
+  bottom: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 18px;
+  background: #ffd166;
+  border-radius: 2px;
+}
+.festival-newyear .lantern-l {
+  left: 28px;
+}
+.festival-newyear .lantern-r {
+  right: 28px;
+}
+@keyframes lantern-sway {
+  from { transform: rotate(-4deg); }
+  to { transform: rotate(4deg); }
+}
+.crdb-quote {
+  margin-left: 3em;
+  color: inherit;
+  font-weight: 400;
+}
+.alarm-edge {
+  box-shadow: inset 0 0 90px 30px rgba(220, 40, 40, 0.55);
+  transition: box-shadow .4s;
+}
+.alarm-note {
+  color: #e04a4a;
+}

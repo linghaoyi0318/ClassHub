@@ -1,17 +1,21 @@
 <script setup>
+import { ref } from 'vue'
+import { upd, runUpdate } from '../updateStore'
 const props = defineProps({
   mode: { type: String, default: '' },
   info: { type: Object, default: () => ({}) }
 })
 const emit = defineEmits(['close', 'start-guide'])
-
-function goDownload() {
-  const u = props.info && (props.info.asset || props.info.url)
-  if (u) {
-    try { window.open(u, '_blank') } catch (e) { /* 忽略 */ }
+async function goDownload() {
+  const info = props.info || {}
+  const list = (info.downloads || []).filter(x => x && x.url)
+  if (!list.length || !window.crdb || !window.crdb.updateDownload) {
+    upd.value.stage = 'error'; upd.value.err = '没有下载地址'
+    return
   }
-  emit('close')
+  await runUpdate(list)
 }
+
 </script>
 
 <template>
@@ -21,12 +25,16 @@ function goDownload() {
       <div class="guide-body">
         <div>当前版本 {{ info.current }}，有新版本可用。</div>
         <div v-if="info.notes" class="guide-notes">{{ info.notes }}</div>
-        <div v-if="info.url" class="guide-tip">下载地址：{{ info.url }}</div>
-        <div class="guide-tip">点「获取更新」会打开下载页，下载解压后覆盖原来的文件夹即可。</div>
+        <div v-if="upd.stage === 'downloading'">
+          <div>{{ upd.text }}</div>
+          <div class="dl-bar"><div class="dl-bar-i" :style="{ width: upd.pct + '%' }"></div></div>
+        </div>
+        <div v-if="upd.stage === 'extracting'">{{ upd.text }}</div>
+        <div v-if="upd.stage === 'error'" style="color: #c33">更新失败：{{ upd.err }}</div>
       </div>
       <div class="guide-actions">
-        <button class="gbtn" @click="emit('close')">取消</button>
-        <button class="gbtn primary" @click="goDownload">获取更新</button>
+        <button v-if="upd.stage === ''" class="gbtn" @click="emit('close')">取消</button>
+        <button v-if="upd.stage === ''" class="gbtn primary" @click="goDownload">获取更新</button>
       </div>
     </div>
 
@@ -98,4 +106,15 @@ function goDownload() {
   border-color: #2f7bd8;
   color: #fff;
 }
-</style>
+</style>.dl-bar {
+  margin-top: 6px;
+  height: 6px;
+  background: #2a2f38;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.dl-bar-i {
+  height: 100%;
+  background: #2f7bd8;
+  transition: width .2s;
+}

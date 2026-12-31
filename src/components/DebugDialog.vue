@@ -30,12 +30,15 @@ async function refresh() {
   if (!props.token) return
   try { state.value = await api.debugState(props.token) } catch (e) { msg.value = String(e) }
 }
+function openDebugWin() {
+  if (window.crdb && window.crdb.openDebugWindow) window.crdb.openDebugWindow()
+}
 </script>
 <template>
   <el-dialog :model-value="modelValue" title="调试配对" width="480px"
              @update:model-value="v => emit('update:modelValue', v)">
     <div class="text-[13px] mb-2" style="color: var(--crdb-dim)">
-      在调试应用（CRDB-Debug.exe）里输入这个配对码：
+      在调试窗口里输入这个配对码：
     </div>
     <div class="text-center my-3" style="font-size: 28px; letter-spacing: 6px">
       {{ token || '—' }}
@@ -46,9 +49,10 @@ async function refresh() {
     </div>
     <div v-if="msg" class="text-[13px] mb-2">{{ msg }}</div>
     <div class="flex gap-2">
+      <el-button size="small" type="primary" @click="openDebugWin">打开调试窗口</el-button>
       <el-button size="small" @click="setDate('')">恢复真实日期</el-button>
       <el-button size="small" @click="refresh">刷新</el-button>
-      <el-button size="small" @click="unpair">取消配对</el-button>
+<el-button size="small" @click="unpair">取消配对</el-button>
     </div>
   </el-dialog>
 </template>

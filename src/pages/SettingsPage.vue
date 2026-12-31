@@ -2,11 +2,12 @@
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, pickAndSaveImage, setWindowMode, setAutoStart } from '../api'
+import { upd, runUpdate, wireUpdateEvents } from '../updateStore'
 import GridEditor from '../components/GridEditor.vue'
 import SwapDialog from '../components/SwapDialog.vue'
 import DebugDialog from '../components/DebugDialog.vue'
 
-const { data, today, isAdmin, loadAll, refreshToday, loadBg, guideTab, guideTabOn } = inject('crdb')
+const { data, today, isAdmin, loadAll, refreshToday, loadBg, guideTab, guideTabOn, updateInfo, modal } = inject('crdb')
 const emit = defineEmits(['saved'])
 
 const pw = ref('')
@@ -320,10 +321,20 @@ const UI_FIELDS = [
   ['page_board_title', '留言标题'],
   ['page_rules_title', '规定标题'],
   ['page_settings_title', '设置标题'],
+  ['page_about_title', '关于标题'],
+  ['about_tagline', '关于副标题'],
   ['label_time', '时间标签'],
   ['label_check', '检查标签']
 ]
 
+const WIN_PRESETS = {
+  fullscreen: ['1280x800', '1366x768', '1920x1080', '1600x900', '2560x1440'],
+  borderless: ['1280x800', '1366x768', '1920x1080', '1600x900', '2560x1440'],
+  window: ['1280x800', '1024x768', '1366x768', '1600x900', '1920x1080']
+}
+const winPresets = computed(() => WIN_PRESETS[form.win_mode] || WIN_PRESETS.window)
+const winPreset = ref('')
+function pickWinPreset(v) { if (v) form.win_size = v }
 function fill() {
   const d = data.value || {}
   form.class_name = d.class_name || ''
@@ -374,6 +385,11 @@ async function doCheckUpdate() {
   upInfo.value = null
   try {
     const info = await api.checkUpdate()
+    if (info && info.ok && info.has_update) {
+      updateInfo.value = info
+      modal.value = 'update'
+      return
+    }
     upInfo.value = info || { ok: false, error: '空结果' }
   } catch (e) {
     upInfo.value = { ok: false, error: String(e && e.message || e) }
@@ -381,10 +397,6 @@ async function doCheckUpdate() {
     upBusy.value = false
   }
 }
-const upDl = ref('')        // 下载进度文字
-const upPct = ref(0)        // 0-100
-const upStage = ref('')     // downloading / extracting / done / error
-const upErr = ref('')
 function openUpdate(u) {
   try { window.open(u, '_blank') } catch (e) { /* 忽略 */ }
 }
@@ -392,7 +404,7 @@ async function startHotUpdate() {
   const info = upInfo.value
   if (!info || !info.has_update) return
   const list = (info.downloads || []).filter(x => x && x.url)
-  if (!list.length) { upErr.value = '没有下载地址'; return }
+  if (!list.length) { upd.value.stage = 'error'; upd.value.err = '没有下载地址'; return }
   try {
     const msg = `发现新版本 ${info.latest}（当前 ${info.current}），是否现在下载并更新？` +
       (info.notes ? `\n\n更新内容：\n${info.notes}` : '')
@@ -400,45 +412,13 @@ async function startHotUpdate() {
       { confirmButtonText: '下载并更新', cancelButtonText: '以后再说', type: 'info' }
     )
   } catch (e) { return }
-  upErr.value = ''
-  upStage.value = 'downloading'
-  upDl.value = '正在连接镜像…'
-  upPct.value = 0
   if (!window.crdb || !window.crdb.updateDownload) {
-    upErr.value = '当前不是桌面版，无法自动更新'
-    upStage.value = 'error'
+    upd.value.stage = 'error'; upd.value.err = '当前不是桌面版，无法自动更新'
     return
   }
-  window.crdb.onUpdateProgress((done, total) => {
-    if (total > 0) {
-      upPct.value = Math.min(100, Math.round(done / total * 100))
-      upDl.value = `已下载 ${(done / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB`
-    } else {
-      upDl.value = `已下载 ${(done / 1048576).toFixed(1)} MB`
-    }
-  })
-  let r = null
-  for (const src of list) {
-    upDl.value = `正在连接 ${src.name}…`
-    r = await window.crdb.updateDownload(src.url)
-    if (r && r.ok) break
-    upErr.value = (r && r.err) || '下载失败'
-  }
-  if (!r || !r.ok) {
-    upStage.value = 'error'
-    return
-  }
-  upStage.value = 'extracting'
-  upPct.value = 100
-  upDl.value = '下载完成，正在替换文件并重启…'
-  const ap = await window.crdb.updateApply(r.file)
-  if (!ap || !ap.ok) {
-    upStage.value = 'error'
-    upErr.value = (ap && ap.err) || '更新失败'
-    return
-  }
-  upStage.value = 'done'
+  await runUpdate(list)
 }
+
 async function login() {
   if (!pw.value) return
   busy.value = true
@@ -472,6 +452,9 @@ watch(() => form.theme, v => {
   const el = document.documentElement
   v === 'dark' ? el.classList.add('dark') : el.classList.remove('dark')
 })
+watch(() => form.festival, v => {
+  if (data.value) data.value.festival = v || ''
+})
 watch(() => form.font_size, v => {
   document.documentElement.style.setProperty('--crdb-font-size', (Number(v) || 21) + 'px')
 })
@@ -483,6 +466,7 @@ watch(() => form.bg_opacity, v => {
 onMounted(() => {
   if (isAdmin.value) fill()
   readBg()
+  wireUpdateEvents()
 })
 
 function pairs(t) {
@@ -809,20 +793,20 @@ function openSwap() {
             </div>
             <div v-if="upInfo.has_update && upInfo.notes" class="mt-1 whitespace-pre-wrap"
                  style="color: var(--crdb-dim)">{{ upInfo.notes }}</div>
-            <div v-if="upInfo.has_update && upStage === ''"
+            <div v-if="upInfo.has_update && upd.stage === ''"
                    class="cursor-pointer" style="color: var(--crdb-text)"
                    @click="startHotUpdate">点这里下载并更新</div>
           </template>
           <template v-else>
             <div>{{ upInfo.error || '检查失败' }}</div>
           </template>
-          <div v-if="upStage === 'downloading'">
-            <div>{{ upDl }}</div>
-            <el-progress :percentage="upPct" :stroke-width="6" />
+          <div v-if="upd.stage === 'downloading'">
+            <div>{{ upd.text }}</div>
+            <el-progress :percentage="upd.pct" :stroke-width="6" />
           </div>
-          <div v-if="upStage === 'extracting'">{{ upDl }}</div>
-          <div v-if="upStage === 'done'">更新完成，正在重启…</div>
-          <div v-if="upStage === 'error'" style="color: #c33">更新失败：{{ upErr }}</div>
+          <div v-if="upd.stage === 'extracting'">{{ upd.text }}</div>
+          <div v-if="upd.stage === 'done'">更新完成，正在重启…</div>
+          <div v-if="upd.stage === 'error'" style="color: #c33">更新失败：{{ upd.err }}</div>
         </div>
       </div>
 
@@ -877,6 +861,11 @@ function openSwap() {
         </el-tab-pane>
 
         <el-tab-pane label="文字" name="text">
+          <div class="text-[14px] mb-1">规定</div>
+          <el-input v-model="form.rules" type="textarea" :rows="6" class="mb-3" />
+          <div class="text-[14px] mb-1">问答</div>
+          <el-input v-model="form.faq" type="textarea" :rows="6" class="mb-3" />
+          <div class="text-[14px] mb-1">修改文字</div>
           <div class="grid grid-cols-2 gap-3">
             <div v-for="[k, label] in UI_FIELDS" :key="k">
               <div class="text-[13px]" style="color: var(--crdb-dim)">{{ label }}</div>
@@ -889,6 +878,7 @@ function openSwap() {
         <el-tab-pane label="轮换" name="rot">
           <div class="flex items-center gap-3 mb-3">
             <el-button size="small" @click="pickFile('roster')">导入名单</el-button>
+            <el-button size="small" @click="doTemplate('roster')">创建名单范本</el-button>
             <span class="text-[12px]" style="color: var(--crdb-dim)">选 .json 或 .txt</span>
           </div>
           <div class="grid grid-cols-2 gap-3 mb-3">
@@ -965,11 +955,11 @@ function openSwap() {
             <el-input v-model="cleanBaseDate" size="small" style="width: 130px"
                       placeholder="2026-12-30" />
             <span class="text-[13px]" style="color: var(--crdb-dim)">起始组</span>
-            <el-input-number v-model="cleanBaseIndex" size="small" :min="0" :max="20"
-                             style="width: 90px" />
-            <span class="text-[13px]" style="color: var(--crdb-dim)">
-              每 3 列轮一周（1列→2列→3列→1列）
-            </span>
+            <el-select v-model="cleanBaseIndex" size="small" style="width: 90px">
+              <el-option :value="0" label="1 组" />
+              <el-option :value="1" label="2 组" />
+              <el-option :value="2" label="3 组" />
+            </el-select>
           </div>
           <div v-for="(g, gi) in cleanGroups" :key="'cg' + gi" class="mb-4">
             <div class="flex items-center gap-2 mb-1">
@@ -1069,8 +1059,16 @@ function openSwap() {
             <el-radio-button label="window">窗口</el-radio-button>
           </el-radio-group>
           <div class="mb-4">
-            <div class="text-[13px]" style="color: var(--crdb-dim)">分辨率</div>
-            <el-input v-model="form.win_size" style="width: 160px" />
+            <div class="text-[13px] mb-1" style="color: var(--crdb-dim)">分辨率</div>
+            <div class="flex items-center gap-2">
+              <el-select v-model="winPreset" size="small" style="width: 200px"
+                         @change="pickWinPreset">
+                <el-option :value="''" label="自定义" />
+                <el-option v-for="p in winPresets" :key="p" :value="p" :label="p" />
+              </el-select>
+              <el-input v-model="form.win_size" size="small" style="width: 140px"
+                        placeholder="1280x800" @input="winPreset = ''" />
+            </div>
           </div>
 
           <el-checkbox v-model="form.auto_app">开机自启动</el-checkbox>
@@ -1108,7 +1106,18 @@ function openSwap() {
             </div>
             <div v-if="frpInfo" class="mt-1">
               <div>{{ frpInfo.ok ? '已启动' : frpInfo.msg }}</div>
-              <div v-if="frpInfo.ok && frpInfo.addr">地址：{{ frpInfo.addr }}:{{ frpInfo.port }}</div>
+              <div v-if="frpInfo.ok && frpInfo.addr" class="flex items-center gap-2">
+                <span>穿透地址：<span class="crdb-link" @click="openWebUrl(webFrpUrl)">{{ webFrpUrl }}</span></span>
+                <el-button size="small" @click="copyWebUrl(webFrpUrl)">复制</el-button>
+              </div>
+            </div>
+          </div>
+          <div class="mt-3 text-[13px]">
+            <div class="flex items-center gap-2">
+              <span style="color: var(--crdb-dim)">本机地址</span>
+              <span class="crdb-link" @click="openWebUrl(webLocalUrl)">{{ webLocalUrl }}</span>
+              <el-button size="small" @click="copyWebUrl(webLocalUrl)">复制</el-button>
+              <el-button size="small" @click="openWebUrl(webLocalUrl)">打开网页端</el-button>
             </div>
           </div>
         </el-tab-pane>

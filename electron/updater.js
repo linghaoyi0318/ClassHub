@@ -7,7 +7,7 @@ const https = require('https')
 const { spawn } = require('child_process')
 
 const UA = 'CRDB-Updater/1'
-const DL_TIMEOUT = 30 * 60 * 1000
+const DL_TIMEOUT = 90 * 1000      // 90 秒没数据就超时（不连死）
 const state = { active: false, file: '', total: 0, done: 0, err: '' }
 
 function send(ch, ...a) {

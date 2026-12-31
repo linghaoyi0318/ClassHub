@@ -150,7 +150,7 @@ const guideTab = ref('')
 const guideTabOn = ref(false)
 
 provide('crdb', { data, today, messages, isAdmin, refreshToday, loadAll, loadBg, api, newMsgSignal,
-  guideTab, guideTabOn })
+  guideTab, guideTabOn, alarmOn, updateInfo, modal })
 
 watch(isDark, applyTheme)
 
@@ -319,7 +319,7 @@ async function exitApp() {
 </script>
 
 <template>
-  <div class="flex flex-col h-full relative crdb-root" :class="{ 'has-bg': !!bg, 'festival-newyear': data?.festival === 'newyear' }" :style="[rootStyle]">
+  <div class="flex flex-col h-full relative crdb-root" :class="{ 'has-bg': !!bg, 'festival-newyear': data?.festival === 'newyear', 'alarm-edge': alarmOn }" :style="[rootStyle]">
     <template v-if="data?.festival === 'newyear'">
       <div class="lantern lantern-l"></div>
       <div class="lantern lantern-r"></div>
@@ -327,8 +327,9 @@ async function exitApp() {
     <div v-if="bg" class="crdb-bg-layer" :style="[bgStyle]"></div>
     <div class="flex flex-col h-full relative crdb-veil">
       <div class="drag-region px-7 pt-5 pb-3 shrink-0">
-      <div class="crdb-fs" style="color: var(--crdb-text)">
-        {{ data?.class_name || '' }}
+      <div class="crdb-fs flex items-baseline gap-3" style="color: var(--crdb-text)">
+        <span>{{ data?.class_name || '' }}</span>
+        <span v-if="today?.quote" class="crdb-quote">「{{ today.quote }}」</span>
       </div>
     </div>
 
@@ -396,7 +397,7 @@ async function exitApp() {
     </div>
 
       <div class="absolute bottom-1.5 right-3 text-[12px] select-none pointer-events-none"
-           style="color: var(--crdb-dim)">V2.8.4</div>
+           style="color: var(--crdb-dim)">V2.8.5</div>
 
     <div v-if="guideLock" class="guide-block"></div>
     <div v-if="guideTip" class="guide-tip-line">{{ guideTip }}</div>

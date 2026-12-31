@@ -185,10 +185,11 @@ async function startFrp() {
     frpStatus = { ok: false, msg: '启动失败: ' + e.message, addr: '', tunnels: [] }
     return
   }
-  // 从配置里取地址（给 UI 用）
-  const addr = (cfg.match(/remotePort\s*=\s*(\d+)/) || [])[1]
-  const host = (cfg.match(/serverAddr\s*=\s*"([^"]+)"/) || [])[1] || ''
-  frpStatus = { ok: true, msg: '已启动', addr: host, port: Number(addr) || 0, tunnels: [] }
+  // 从 ini 配置里取地址（给 UI 用）
+  const addr = (cfg.match(/^\s*remote_port\s*=\s*(\d+)/m) || [])[1]
+  const host = (cfg.match(/^\s*server_addr\s*=\s*(\S+)/m) || [])[1] || ''
+  frpStatus = { ok: true, msg: '已启动', addr: host, port: Number(addr) || 0,
+    web_port: Number((cfg.match(/^\s*local_port\s*=\s*(\d+)/m) || [])[1]) || 0 }
 }
 
 function frpInfo() { return frpStatus }
@@ -501,6 +502,7 @@ ipcMain.handle('quit', async () => {
 })
 
 ipcMain.handle('data-dir', async () => dataDir())
+ipcMain.handle('open-debug-window', async () => { createDebugWindow(); return true })
 ipcMain.handle('frp-info', async () => frpInfo())
 
 ipcMain.handle('notify', async (e, title, body) => {
