@@ -4,7 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const LD = require('./local_data.js')
 
-const APP_VERSION = '2.8.5'
+const APP_VERSION = '2.8.6'
 const PORT = 8791
 const REPO = 'linghaoyi0318/Classroom-Dashboard'
 

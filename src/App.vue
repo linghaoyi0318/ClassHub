@@ -149,6 +149,8 @@ watch(
 const guideTab = ref('')
 const guideTabOn = ref(false)
 
+const modal = ref('')        // '' | 'update' | 'guide'
+const updateInfo = ref({})
 provide('crdb', { data, today, messages, isAdmin, refreshToday, loadAll, loadBg, api, newMsgSignal,
   guideTab, guideTabOn, alarmOn, updateInfo, modal })
 
@@ -181,8 +183,6 @@ const splashOn = ref(false)
 let splashTimer = null
 
 // 启动检查更新 / 首次引导
-const modal = ref('')        // '' | 'update' | 'guide'
-const updateInfo = ref({})
 const guideStep = ref('')    // '' | 'tour' | 'pw' | 'pw2' | 'done'
 const guideTip = ref('')
 const guideLock = ref(false)
@@ -397,7 +397,7 @@ async function exitApp() {
     </div>
 
       <div class="absolute bottom-1.5 right-3 text-[12px] select-none pointer-events-none"
-           style="color: var(--crdb-dim)">V2.8.5</div>
+           style="color: var(--crdb-dim)">V2.8.6</div>
 
     <div v-if="guideLock" class="guide-block"></div>
     <div v-if="guideTip" class="guide-tip-line">{{ guideTip }}</div>
