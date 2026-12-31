@@ -379,6 +379,40 @@ async function refreshFrp() {
     frpBusy.value = false
   }
 }
+const webLocalUrl = computed(() => 'http://127.0.0.1:' + (Number(form.web_port) || 25565))
+const webFrpUrl = computed(() => {
+  const f = frpInfo.value
+  if (!f || !f.ok || !f.addr || !f.port) return ''
+  return 'http://' + f.addr + ':' + f.port
+})
+function openWebUrl(u) {
+  if (!u) return
+  try { window.open(u, '_blank') } catch (e) { /* ignore */ }
+}
+async function copyWebUrl(u) {
+  if (!u) return
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(u)
+      ElMessage.success('已复制')
+      return
+    }
+  } catch (e) { /* 走 fallback */ }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = u
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    if (ok) ElMessage.success('已复制')
+    else ElMessage.warning('复制失败')
+  } catch (e) {
+    ElMessage.warning('复制失败')
+  }
+}
 const upInfo = ref(null)
 async function doCheckUpdate() {
   upBusy.value = true

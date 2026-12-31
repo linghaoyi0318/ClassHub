@@ -397,7 +397,7 @@ async function exitApp() {
     </div>
 
       <div class="absolute bottom-1.5 right-3 text-[12px] select-none pointer-events-none"
-           style="color: var(--crdb-dim)">V2.8.6</div>
+           style="color: var(--crdb-dim)">V2.8.8</div>
 
     <div v-if="guideLock" class="guide-block"></div>
     <div v-if="guideTip" class="guide-tip-line">{{ guideTip }}</div>
