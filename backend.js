@@ -449,6 +449,79 @@ async function handlePostMore(req, res, p, q, body) {
     sendJson(res, { ok: true, text: '' })
     return true
   }
+  if (p === '/api/background_clear') {
+    const scope = String(body.scope || '')
+    const target = scope === 'settings' ? LD.SET_BG_FILE : LD.BG_FILE
+    try { if (fs.existsSync(target)) fs.unlinkSync(target) } catch (e) { /* ignore */ }
+    if (scope !== 'settings') {
+      const d = LD.loadData()
+      d.bg_image = ''
+      LD.saveData(d)
+    }
+    sendJson(res, { ok: true })
+    return true
+  }
+  if (p === '/api/import_file') {
+    const text = String(body.text || '')
+    const kind = String(body.kind || '')
+    let obj = null
+    try { obj = JSON.parse(text) } catch (e) { obj = null }
+    if (obj === null) {
+      // .txt：一组一行
+      const groups = []
+      for (let line of text.split(/\r?\n/)) {
+        line = line.trim()
+        if (!line) continue
+        if (line.includes('|')) line = line.split('|').slice(1).join('|')
+        line = line.replace(/[，、;；]/g, ',')
+        const mem = []
+        for (const chunk of line.split(',')) mem.push(...chunk.split(/\s+/))
+        const clean = mem.map(x => x.trim()).filter(Boolean)
+        if (clean.length) groups.push(clean)
+      }
+      if (!groups.length) { sendJson(res, { ok: false, error: '文件不是 JSON，也没读到名单' }); return true }
+      const d = LD.loadData()
+      d.rotation = d.rotation || {}
+      d.rotation.groups = groups
+      LD.saveData(d)
+      sendJson(res, { ok: true, did: ['roster'] })
+      return true
+    }
+    if (typeof obj !== 'object' || Array.isArray(obj)) { sendJson(res, { ok: false, error: '格式不对' }); return true }
+    const d = LD.loadData()
+    const k = kind || String(obj.type || '')
+    const did = []
+    if ((k === 'roster' || k === 'all') && Array.isArray(obj.groups)) {
+      const groups = []
+      for (const g of obj.groups) {
+        if (!Array.isArray(g)) continue
+        const mem = g.map(x => String(x).trim()).filter(Boolean)
+        if (mem.length) groups.push(mem)
+      }
+      if (groups.length) {
+        d.rotation = d.rotation || {}
+        d.rotation.groups = groups
+        if (obj.base_date) d.rotation.base_date = String(obj.base_date)
+        if (typeof obj.base_index === 'number') d.rotation.base_index = obj.base_index
+        did.push('roster')
+      }
+    }
+    if ((k === 'roster' || k === 'all') && obj.rotation && Array.isArray(obj.rotation.groups)) {
+      const mem = obj.rotation.groups.map(g => (Array.isArray(g) ? g.map(x => String(x).trim()).filter(Boolean) : [])).filter(g => g.length)
+      if (mem.length) { d.rotation = d.rotation || {}; d.rotation.groups = mem; did.push('roster') }
+    }
+    if ((k === 'settings' || k === 'all') && obj.settings && typeof obj.settings === 'object') {
+      const s = obj.settings
+      for (const key of ['class_name', 'ui_text', 'time_slots', 'check_time', 'rule_code', 'grid', 'grid_box', 'penalties', 'faq', 'rules', 'web_pw', 'web_port', 'ui_theme', 'win_mode', 'win_size']) {
+        if (key in s) d[key] = s[key]
+      }
+      did.push('settings')
+    }
+    if (!did.length) { sendJson(res, { ok: false, error: '文件里没有可导入的内容' }); return true }
+    LD.saveData(LD.migrate(d))
+    sendJson(res, { ok: true, did })
+    return true
+  }
   return false
 }
 
@@ -472,9 +545,10 @@ const WEB_HTML = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
   + 'document.querySelectorAll(".tab").forEach(el=>el.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.remove("on"));el.classList.add("on");tab=el.dataset.t;load()});'
   + 'async function load(){const pg=document.getElementById("page");'
   + 'if(tab==="labor"){const t=await api("/api/w/today");document.getElementById("title").textContent=(t.class_name||"")+" · 今日扫地";'
-  + 'let h="";if(t.group_no)h+="<div class=dim>第 "+t.group_no+" 组</div>";const tk=t.tasks||{};'
-  + '["扫","拖","倒"].forEach(k=>{h+="<div class=row>"+k+"："+((tk[k]||[]).join("，")||"—")+"</div>"});'
-  + 'if(t.cleanup_tasks&&t.cleanup_tasks.length){h+="<div class=dim>大扫除</div>";t.cleanup_tasks.forEach(it=>{h+="<div class=row>"+it.task+"："+(it.members||[]).join("，")+"</div>"})}'
+  + 'let h="";if(t.cleanup_tasks&&t.cleanup_tasks.length){'
+  + 'h+="<div class=dim>大扫除</div>";t.cleanup_tasks.forEach(it=>{h+="<div class=row>"+it.task+"："+(it.members||[]).join("，")+"</div>"});}'
+  + 'else{if(t.group_no)h+="<div class=dim>第 "+t.group_no+" 组</div>";const tk=t.tasks||{};'
+  + '["扫","拖","倒"].forEach(k=>{h+="<div class=row>"+k+"："+((tk[k]||[]).join("，")||"—")+"</div>"});}'
   + 'pg.innerHTML=h}else if(tab==="qa"||tab==="rules"){const d=await api("/api/w/data");const arr=tab==="qa"?d.faq:d.rules;'
   + 'document.getElementById("title").textContent=(d.class_name||"");pg.innerHTML=(arr||[]).map(x=>"<div class=row>"+x.q+"</div><div class=dim>"+x.a+"</div>").join("")}'
   + 'else{const m=await api("/api/w/messages");pg.innerHTML=m.messages.map(x=>"<div class=msg>"+x+"</div>").join("")'

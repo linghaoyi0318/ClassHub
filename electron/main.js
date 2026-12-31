@@ -25,50 +25,9 @@ let quitting = false
 const TRAY_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAcElEQVR42u2XwQ0AIAgD2X8yttIVoJZQFRK/7cUIVLOpRLn7ipw2YzoIakwBYZlDEGzzFMSJEAWCcY2wBvMhQVrsdkrpVfVyWFcSoHKSDsAA3AHw1xxoH8USy6h9HUsEkvZIJhFKJWK5xMdE5mv2dG2P3x2E8puSIQAAAABJRU5ErkJggg=='
 
 // ---------- 后端 ----------
-function backendDir() {
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'backend')
-  }
-  return path.join(__dirname, '..')
-}
-
-function backendCandidates() {
-  const dirs = []
-  if (app.isPackaged) dirs.push(path.join(process.resourcesPath, 'backend'))
-  dirs.push(path.join(__dirname, '..'))
-  dirs.push(path.join(__dirname, '..', 'backend'))
-  const out = []
-  for (const d of dirs) {
-    const exe = path.join(d, 'backend.exe')
-    if (fs.existsSync(exe)) out.push({ file: exe, exe: true })
-  }
-  for (const d of dirs) {
-    const py = path.join(d, 'backend.py')
-    if (fs.existsSync(py)) out.push({ file: py, exe: false })
-  }
-  return out
-}
-
 function dataDir() {
   const base = process.env.USERPROFILE || process.env.HOME || os.homedir()
   return path.join(base, 'Classroom Dashboard')
-}
-
-function findPython() {
-  const cands = [
-    process.env.CRDB_PYTHON,
-    'python',
-    'python3',
-    'py'
-  ].filter(Boolean)
-  const { execFileSync } = require('child_process')
-  for (const c of cands) {
-    try {
-      execFileSync(c, ['-c', 'import sys'], { stdio: 'ignore', windowsHide: true, timeout: 5000 })
-      return c
-    } catch (e) { /* 试下一个 */ }
-  }
-  return 'python'
 }
 
 let backendUrl = null

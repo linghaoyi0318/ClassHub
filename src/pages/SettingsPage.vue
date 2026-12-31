@@ -12,7 +12,6 @@ const emit = defineEmits(['saved'])
 const pw = ref('')
 const busy = ref(false)
 const tab = ref('basic')
-const ruleMsg = ref('')
 const swapVisible = ref(false)
 const debugVisible = ref(false)
 const debugToken = ref('')
@@ -585,24 +584,6 @@ async function save() {
   }
 }
 
-async function testRule() {
-  ruleMsg.value = ''
-  try {
-    const r = await api.ruleCheck(form.rule_code)
-    if (r.ok) {
-      ruleMsg.value = '通过'
-    } else {
-      ruleMsg.value = r.error || '出错'
-    }
-  } catch (e) {
-    ruleMsg.value = e.message
-  }
-}
-
-async function resetRule() {
-  const r = await api.getRuleDefault()
-  form.rule_code = r.code
-}
 async function importRoster() {
   const { ElMessageBox } = await import('element-plus')
   try {
