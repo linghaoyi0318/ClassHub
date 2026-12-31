@@ -4,7 +4,7 @@ const fs = require('fs')
 const path = require('path')
 const LD = require('./local_data.js')
 
-const APP_VERSION = '2.8.1'
+const APP_VERSION = '2.8.2'
 const PORT = 8791
 const REPO = 'linghaoyi0318/Classroom-Dashboard'
 
@@ -149,7 +149,36 @@ async function checkUpdate() {
   info.mirror = first.name
   info.ms = first.ms
   info.ok = true
+  // 下载源：镜像 + github 直连，现场探测能不能用并记下耗时
+  const dl = []
+  if (info.asset) {
+    dl.push({ name: 'gh-proxy', url: 'https://gh-proxy.com/' + info.asset })
+    dl.push({ name: 'ghproxy.net', url: 'https://ghproxy.net/' + info.asset })
+    dl.push({ name: 'ghfast', url: 'https://ghfast.top/' + info.asset })
+    dl.push({ name: 'github', url: info.asset })
+  }
+  if (!dl.length) { info.downloads = []; return info }
+  const probed = await Promise.all(dl.map(async (x) => {
+    const t0 = Date.now()
+    const ok = await probeUrl(x.url, 2500)
+    return { ...x, ok, probe_ms: Date.now() - t0 }
+  }))
+  // 镜像优先（github 直连国内太慢，永远放最后），同组里按探测耗时排；探测失败的放最后
+  const rank = (x) => (x.name === 'github' ? 1 : 0)
+  probed.sort((a, b) => (Number(!a.ok) - Number(!b.ok)) || (rank(a) - rank(b)) || (a.probe_ms - b.probe_ms))
+  info.downloads = probed.map(x => ({ name: x.name, url: x.url, ok: x.ok, probe_ms: x.probe_ms }))
   return info
+}
+function probeUrl(url, timeoutMs) {
+  return new Promise((resolve) => {
+    const https = require('https')
+    const req = https.get(url, { timeout: timeoutMs || 2500, headers: { 'User-Agent': 'CRDB-Probe/' + APP_VERSION, 'Range': 'bytes=0-0' } }, (r) => {
+      r.resume()
+      resolve(r.statusCode >= 200 && r.statusCode < 400)
+    })
+    req.on('timeout', () => { req.destroy(); resolve(false) })
+    req.on('error', () => resolve(false))
+  })
 }
 
 // ---------- 路由 ----------

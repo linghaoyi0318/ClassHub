@@ -1,6 +1,6 @@
 <script setup>
 import { computed, inject, onMounted, reactive, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, pickAndSaveImage, setWindowMode, setAutoStart } from '../api'
 import GridEditor from '../components/GridEditor.vue'
 import SwapDialog from '../components/SwapDialog.vue'
@@ -382,8 +382,63 @@ async function doCheckUpdate() {
     upBusy.value = false
   }
 }
+const upDl = ref('')        // 下载进度文字
+const upPct = ref(0)        // 0-100
+const upStage = ref('')     // downloading / extracting / done / error
+const upErr = ref('')
 function openUpdate(u) {
   try { window.open(u, '_blank') } catch (e) { /* 忽略 */ }
+}
+async function startHotUpdate() {
+  const info = upInfo.value
+  if (!info || !info.has_update) return
+  const list = (info.downloads || []).filter(x => x && x.url)
+  if (!list.length) { upErr.value = '没有下载地址'; return }
+  try {
+    await ElMessageBox.confirm(
+      `发现新版本 ${info.latest}（当前 ${info.current}），是否现在下载并更新？`,
+      '检查更新',
+      { confirmButtonText: '下载并更新', cancelButtonText: '以后再说', type: 'info' }
+    )
+  } catch (e) { return }
+  upErr.value = ''
+  upStage.value = 'downloading'
+  upDl.value = '正在连接镜像…'
+  upPct.value = 0
+  if (!window.crdb || !window.crdb.updateDownload) {
+    upErr.value = '当前不是桌面版，无法自动更新'
+    upStage.value = 'error'
+    return
+  }
+  window.crdb.onUpdateProgress((done, total) => {
+    if (total > 0) {
+      upPct.value = Math.min(100, Math.round(done / total * 100))
+      upDl.value = `已下载 ${(done / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB`
+    } else {
+      upDl.value = `已下载 ${(done / 1048576).toFixed(1)} MB`
+    }
+  })
+  let r = null
+  for (const src of list) {
+    upDl.value = `正在连接 ${src.name}…`
+    r = await window.crdb.updateDownload(src.url)
+    if (r && r.ok) break
+    upErr.value = (r && r.err) || '下载失败'
+  }
+  if (!r || !r.ok) {
+    upStage.value = 'error'
+    return
+  }
+  upStage.value = 'extracting'
+  upPct.value = 100
+  upDl.value = '下载完成，正在替换文件并重启…'
+  const ap = await window.crdb.updateApply(r.file)
+  if (!ap || !ap.ok) {
+    upStage.value = 'error'
+    upErr.value = (ap && ap.err) || '更新失败'
+    return
+  }
+  upStage.value = 'done'
 }
 async function login() {
   if (!pw.value) return
@@ -771,13 +826,20 @@ function openSwap() {
                 {{ m.name }}：{{ m.ok ? (m.ms + 'ms') : (m.err || '失败') }}
               </div>
             </div>
-            <div v-if="upInfo.has_update && (upInfo.asset || upInfo.url)"
+            <div v-if="upInfo.has_update && upStage === ''"
                  class="cursor-pointer" style="color: var(--crdb-text)"
-                 @click="openUpdate(upInfo.asset || upInfo.url)">点这里下载</div>
+                 @click="startHotUpdate">点这里下载并更新</div>
           </template>
           <template v-else>
             <div>{{ upInfo.error || '检查失败' }}</div>
           </template>
+          <div v-if="upStage === 'downloading'">
+            <div>{{ upDl }}</div>
+            <el-progress :percentage="upPct" :stroke-width="6" />
+          </div>
+          <div v-if="upStage === 'extracting'">{{ upDl }}</div>
+          <div v-if="upStage === 'done'">更新完成，正在重启…</div>
+          <div v-if="upStage === 'error'" style="color: #c33">更新失败：{{ upErr }}</div>
         </div>
       </div>
 

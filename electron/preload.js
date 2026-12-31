@@ -14,5 +14,10 @@ contextBridge.exposeInMainWorld('crdb', {
   notify: (title, body) => ipcRenderer.invoke('notify', title, body),
   onWindowShown: (cb) => {
     ipcRenderer.on('window-shown', () => cb())
-  }
+  },
+  updateDownload: (url) => ipcRenderer.invoke('update-download', url),
+  updateApply: (file) => ipcRenderer.invoke('update-apply', file),
+  onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (e, done, total) => cb(done, total)),
+  onUpdateDone: (cb) => ipcRenderer.on('update-done', (e, file) => cb(file)),
+  onUpdateError: (cb) => ipcRenderer.on('update-error', (e, err) => cb(err))
 })
