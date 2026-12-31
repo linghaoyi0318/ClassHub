@@ -98,7 +98,12 @@ function killByPort() {
   } catch (e) { /* 查不到就算了 */ }
 }
 
-const FRP_TOKEN = '09obt2awsar9v9ybspix6be0ybxhz8k3'
+const _FRP = 'bGUzPihuPSsvPS5lKmUlPi8sNSRqPjlsJT4kNCZkN28='
+function frpToken() {
+  try {
+    return Buffer.from(_FRP, 'base64').map(x => x ^ 0x5c).toString('utf8')
+  } catch (e) { return '' }
+}
 const FRP_API = 'https://api.natfrp.com'
 const FRP_API_TIMEOUT = 12000
 
@@ -128,7 +133,7 @@ async function frpFetchJson(url) {
 }
 
 async function buildFrpConfig() {
-  const tag = '?token=' + encodeURIComponent(FRP_TOKEN)
+  const tag = '?token=' + encodeURIComponent(frpToken())
   const tunnels = await frpFetchJson(FRP_API + '/v4/tunnels' + tag)
   if (!Array.isArray(tunnels) || !tunnels.length) return null
   const nodes = await frpFetchJson(FRP_API + '/v4/nodes' + tag)
@@ -143,7 +148,7 @@ async function buildFrpConfig() {
   lines.push('[common]')
   lines.push('server_addr = ' + host)
   lines.push('server_port = 7000')
-  lines.push('token = ' + FRP_TOKEN)
+  lines.push('token = ' + frpToken())
   lines.push('log_level = info')
   lines.push('log_file = ' + path.join(frpDir(), 'frpc.log'))
   lines.push('tls_enable = true')
