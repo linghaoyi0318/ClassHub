@@ -28,6 +28,7 @@
     <div class="crdb-fs leading-relaxed">数据层：Node.js</div>
     <div class="crdb-fs leading-relaxed">打包：electron-builder</div>
     <div class="crdb-fs leading-relaxed">网页端：Node 内置（只读，留言板可写）</div>
+    <div class="crdb-fs leading-relaxed">累计耗资：¥50</div>
 
     <div class="crdb-fs mt-4" style="color: var(--crdb-dim)">
       编写人员：凌豪忆　丛雨喵　｜　打包支持：大肥鱼（deepseek-v4-flash）

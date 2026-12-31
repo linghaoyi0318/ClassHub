@@ -394,9 +394,9 @@ async function startHotUpdate() {
   const list = (info.downloads || []).filter(x => x && x.url)
   if (!list.length) { upErr.value = '没有下载地址'; return }
   try {
-    await ElMessageBox.confirm(
-      `发现新版本 ${info.latest}（当前 ${info.current}），是否现在下载并更新？`,
-      '检查更新',
+    const msg = `发现新版本 ${info.latest}（当前 ${info.current}），是否现在下载并更新？` +
+      (info.notes ? `\n\n更新内容：\n${info.notes}` : '')
+    await ElMessageBox.confirm(msg, '检查更新',
       { confirmButtonText: '下载并更新', cancelButtonText: '以后再说', type: 'info' }
     )
   } catch (e) { return }
@@ -807,9 +807,11 @@ function openSwap() {
                 {{ m.name }}：{{ m.ok ? (m.ms + 'ms') : (m.err || '失败') }}
               </div>
             </div>
+            <div v-if="upInfo.has_update && upInfo.notes" class="mt-1 whitespace-pre-wrap"
+                 style="color: var(--crdb-dim)">{{ upInfo.notes }}</div>
             <div v-if="upInfo.has_update && upStage === ''"
-                 class="cursor-pointer" style="color: var(--crdb-text)"
-                 @click="startHotUpdate">点这里下载并更新</div>
+                   class="cursor-pointer" style="color: var(--crdb-text)"
+                   @click="startHotUpdate">点这里下载并更新</div>
           </template>
           <template v-else>
             <div>{{ upInfo.error || '检查失败' }}</div>
