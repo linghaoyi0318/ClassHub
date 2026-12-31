@@ -323,6 +323,22 @@ function readTheme() {
   }
 }
 
+function createDebugWindow() {
+  let tok = ''
+  try {
+    const LD = require(path.join(__dirname, '..', 'local_data.js'))
+    tok = LD.loadData().debug_token || ''
+  } catch (e) { /* ignore */ }
+  const w = new BrowserWindow({
+    width: 560,
+    height: 720,
+    title: 'CRDB 调试',
+    webPreferences: { nodeIntegration: false, contextIsolation: true }
+  })
+  w.loadURL('app://crdb/debug.html' + (tok ? ('?token=' + encodeURIComponent(tok)) : ''))
+  return w
+}
+
 function createWindow() {
   const ic = iconPath()
   const th = readTheme()
@@ -665,12 +681,17 @@ if (!gotLock) {
       }
     })
 
-    createWindow()
-    createTray()
+    const isDebug = process.argv.includes('--debug')
+    if (isDebug) {
+      createDebugWindow()
+    } else {
+      createWindow()
+      createTray()
+    }
     startBackend(ok => {
       if (!ok) console.error('后端未能启动')
     })
-    startFrp()
+    if (!isDebug) startFrp()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
