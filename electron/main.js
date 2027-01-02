@@ -3,6 +3,7 @@ const path = require('path')
 const fs = require('fs')
 const os = require('os')
 const { spawn } = require('child_process')
+const embed = require('./embed')
 
 const IS_DEV = !app.isPackaged && process.env.CRDB_FORCE_PROD !== '1'
 const BACKEND_PORT = 8791
@@ -211,6 +212,21 @@ function stopFrp() {
     }
   } catch (e) { /* ignore */ }
   frpProc = null
+}
+
+function readEmbedConfig() {
+  try {
+    const p = path.join(dataDir(), 'data.json')
+    if (!fs.existsSync(p)) return {}
+    const d = JSON.parse(fs.readFileSync(p, 'utf8'))
+    return d && typeof d === 'object' ? d : {}
+  } catch (e) {
+    return {}
+  }
+}
+
+function stopEmbed() {
+  try { embed.stopAll() } catch (e) { /* ignore */ }
 }
 
 function stopBackend() {
@@ -494,6 +510,7 @@ ipcMain.handle('quit', async () => {
   quitting = true
   stopBackend()
   stopFrp()
+  stopEmbed()
   if (tray) {
     try { tray.destroy() } catch (e) { /* ignore */ }
     tray = null
@@ -509,6 +526,8 @@ ipcMain.handle('quit', async () => {
 ipcMain.handle('data-dir', async () => dataDir())
 ipcMain.handle('open-debug-window', async () => { createDebugWindow(); return true })
 ipcMain.handle('frp-info', async () => frpInfo())
+ipcMain.handle('embed-info', async () => embed.infoAll())
+ipcMain.handle('embed-reload', async () => embed.reload())
 
 ipcMain.handle('notify', async (e, title, body) => {
   try {
@@ -658,6 +677,12 @@ if (!gotLock) {
       if (!ok) console.error('后端未能启动')
     })
     if (!isDebug) startFrp()
+    embed.configure({
+      rootDir: app.isPackaged ? process.resourcesPath : path.join(__dirname, '..'),
+      getConfig: readEmbedConfig,
+      log: (...a) => console.log(...a)
+    })
+    if (!isDebug) embed.startAll()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -671,6 +696,7 @@ if (!gotLock) {
   app.on('will-quit', () => {
     stopBackend()
     stopFrp()
+    stopEmbed()
   })
 
   app.on('window-all-closed', () => {

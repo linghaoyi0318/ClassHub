@@ -87,6 +87,7 @@ function defaultData() {
     autostart_app: false,
     autostart_ui: true,
     tray_hide: true,
+    embed_aic: true,
     font_size: 21,
     bg_opacity: 100,
     alarm: { enabled: false, time: '17:30' },

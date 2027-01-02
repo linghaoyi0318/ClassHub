@@ -301,6 +301,7 @@ const form = reactive({
   auto_app: false,
   auto_ui: true,
   tray_hide: true,
+  embed_aic: true,
   font_size: 21,
   bg_opacity: 100,
   alarms: [],
@@ -356,6 +357,7 @@ function fill() {
   form.auto_app = !!d.autostart_app
   form.auto_ui = d.autostart_ui !== false
   form.tray_hide = d.tray_hide !== false
+  form.embed_aic = d.embed_aic !== false
   form.font_size = Number(d.font_size ?? 21) || 21
   form.bg_opacity = Number(d.bg_opacity ?? 100)
   form.alarms = (d.alarms || []).map(a => ({ time: a.time || '17:30', enabled: !!a.enabled }))
@@ -377,6 +379,18 @@ async function refreshFrp() {
     }
   } catch (e) { /* ignore */ } finally {
     frpBusy.value = false
+  }
+}
+const embedBusy = ref(false)
+const embedInfo = ref([])
+async function refreshEmbed() {
+  embedBusy.value = true
+  try {
+    if (window.crdb && window.crdb.embedInfo) {
+      embedInfo.value = await window.crdb.embedInfo()
+    }
+  } catch (e) { /* ignore */ } finally {
+    embedBusy.value = false
   }
 }
 const webLocalUrl = computed(() => 'http://127.0.0.1:' + (Number(form.web_port) || 25565))
@@ -501,6 +515,7 @@ onMounted(() => {
   if (isAdmin.value) fill()
   readBg()
   wireUpdateEvents()
+  refreshEmbed()
 })
 
 function pairs(t) {
@@ -573,6 +588,7 @@ async function save() {
     autostart_app: form.auto_app,
     autostart_ui: form.auto_ui,
     tray_hide: form.tray_hide,
+    embed_aic: form.embed_aic,
     font_size: Number(form.font_size) || 21,
     bg_opacity: Number(form.bg_opacity),
     alarms: form.alarms.map(a => ({ enabled: !!a.enabled, time: a.time || '17:30' })),
@@ -593,6 +609,9 @@ async function save() {
     await refreshToday()
     await setWindowMode(form.win_mode, form.win_size)
     await setAutoStart(form.auto_app, form.auto_ui)
+    if (window.crdb && window.crdb.embedReload) {
+      try { embedInfo.value = await window.crdb.embedReload() } catch (e) { /* ignore */ }
+    }
     ElMessage.success('已保存')
     emit('saved')
   } catch (e) {
@@ -1120,6 +1139,18 @@ function openSwap() {
                   @click="delAlarm(i)">删</span>
           </div>
           <el-button size="small" @click="addAlarm">闹钟</el-button>
+
+          <div class="my-3" style="height: 1px; background: var(--crdb-line)"></div>
+
+          <div class="text-[14px] mb-1">内嵌应用</div>
+          <div class="flex items-center gap-2 mb-1">
+            <el-checkbox v-model="form.embed_aic">随 CRDB 启动《爱丽丝的摇篮》</el-checkbox>
+            <el-button size="small" :loading="embedBusy" @click="refreshEmbed">刷新状态</el-button>
+          </div>
+          <div class="text-[13px]" style="color: var(--crdb-dim)">
+            <div v-for="e in embedInfo" :key="e.id">{{ e.name }}：{{ e.msg }}<span v-if="e.running">（PID {{ e.pid }}）</span></div>
+            <div>后台静默运行，不显示托盘图标、不新建窗口，CRDB 退出时一并结束。</div>
+          </div>
         </el-tab-pane>
 
         <el-tab-pane label="网页" name="web">

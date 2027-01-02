@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('crdb', {
   dataDir: () => ipcRenderer.invoke('data-dir'),
   openDebugWindow: () => ipcRenderer.invoke('open-debug-window'),
   frpInfo: () => ipcRenderer.invoke('frp-info'),
+  embedInfo: () => ipcRenderer.invoke('embed-info'),
+  embedReload: () => ipcRenderer.invoke('embed-reload'),
   notify: (title, body) => ipcRenderer.invoke('notify', title, body),
   onWindowShown: (cb) => {
     ipcRenderer.on('window-shown', () => cb())

@@ -1,0 +1,19 @@
+内嵌应用《爱丽丝的摇篮》（Alice in Cradle）目录
+
+把游戏本体放进这个目录，CRDB 启动时会自动跟着一起跑，退出时一起关掉。
+在 CRDB 里它是后台静默运行的：不占托盘、不新建窗口、不出现在任务栏。
+
+放什么：
+  AliceInCradle.exe 及它旁边的所有文件（AliceInCradle_Data、MonoBleedingEdge 等）
+  直接把解压出来的整个游戏文件夹丢进来就行，例如：
+    aicradle\AliceInCradle.exe
+    aicradle\AliceInCradle_Data\...
+  如果解压后多套了一层（比如 aicradle\Win ver028\AliceInCradle.exe），也能识别。
+
+说明：
+- 游戏本体不放进仓库（太大，而且各自版本不同），只保留这份说明。
+- 没有放游戏文件时，CRDB 照常启动，只是「内嵌应用」显示“未找到程序文件”。
+- 不想让它跟着启动：设置 → 窗口 → 取消勾选「随 CRDB 启动《爱丽丝的摇篮》」，
+  保存后立即生效（对应 data.json 里的 "embed_aic"）。
+- 运行时用到的临时隐藏窗口脚本写在系统临时目录 crdb-embed-hide.ps1，
+  由 CRDB 拉起，CRDB 退出后它会自己结束，并顺带结束游戏进程。

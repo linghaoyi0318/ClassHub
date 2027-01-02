@@ -1,0 +1,6 @@
+node_modules/
+dist/
+release/
+# 内嵌应用本体不进仓库，只保留说明
+aicradle/*
+!aicradle/说明.txt
