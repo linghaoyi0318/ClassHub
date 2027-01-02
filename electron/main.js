@@ -295,8 +295,8 @@ function createDebugWindow() {
     tok = LD.loadData().debug_token || ''
   } catch (e) { /* ignore */ }
   const w = new BrowserWindow({
-    width: 560,
-    height: 720,
+    width: 760,
+    height: 900,
     title: 'CRDB 调试',
     webPreferences: { nodeIntegration: false, contextIsolation: true }
   })

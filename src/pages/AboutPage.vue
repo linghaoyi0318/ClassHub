@@ -24,7 +24,7 @@ const { data } = inject('crdb')
       V2.0 换引擎重写：Electron+Vue 3+Element Plus+Tailwind CSS，界面重做，数据层沿用V1.0Python后端。之后加:开屏动画、罚扫名单、周三大扫除、人员调换(重写）、点阵图(20x12)、背景图与透明度、深浅主题、可调字体大小、闹钟提醒、导出/导入/范本、网页端只读看板、托盘与自启动、窗口模式（窗口/无边框/全屏）。
     </div>
     <div class="crdb-fs leading-relaxed mt-1">
-      V2.8 后端与调试工具全部改写成 Node，不再依赖 Python；加了随机分工、每日名言、链接可点击、热更新（程序内下载后自动重启）和节日主题（12月20日–1月5日自动用新年）。
+      V2.8 后端与调试工具全部改写成 Node，不再依赖 Python；加了随机分工、每日名言、链接可点击、热更新（程序内下载后自动重启）和节日主题（12月20日–1月5日自动用新年）。调试工具功能扩充（人员调换、罚扫、大扫除、留言、重置）。
     </div>
     <div class="crdb-fs mt-4">引擎与技术</div>
     <div class="crdb-fs leading-relaxed">界面层:Electron 33 +Vue 3 +Element Plus +Tailwind CSS，Vite 6打包</div>
