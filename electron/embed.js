@@ -115,11 +115,11 @@ const HIDER_PS1 = [
   ''
 ].join('\r\n')
 
-let opts = { rootDir: '', getConfig: () => ({}), log: () => {} }
+let opts = { rootDir: '', getConfig: () => ({}), log: () => {}, onProgress: null }
 const state = {} // id -> { proc, pid, exe, alive, helper, err, startedAt }
 
 function configure(o) {
-  opts = Object.assign({ rootDir: '', getConfig: () => ({}), log: () => {} }, o || {})
+  opts = Object.assign({ rootDir: '', getConfig: () => ({}), log: () => {}, onProgress: null }, o || {})
 }
 
 function log(...a) {
@@ -335,6 +335,231 @@ function stopAll() {
   }
 }
 
+// ---------- 下载《爱丽丝的摇篮》 ----------
+// 游戏本体不进仓库：约 500MB、单个文件超过 GitHub 的 100MB 限制，而且它是 18+ 同人作品，
+// 不适合塞进公共仓库。这里把“下载”做进仓库本身：
+//   1) 用隐藏的 Electron 窗口打开官方下载页，等安全验证过去后抓取 Windows 版压缩包直链；
+//      （data.json 里填了 embed_aic_url 的话直接用它，不走页面）
+//   2) 用同一个会话把压缩包下载到临时目录，实时回报进度；
+//   3) 解压进 aicradle/，然后按开关把它接管运行（无窗口、无托盘）。
+// 官方页被 Cloudflare 拦住时，退回“打开官方下载页 + 选择已下载的压缩包”。
+
+const OFFICIAL_PAGE = 'https://get.aliceincradle.dev/win'
+
+let dlState = { busy: false, phase: '', percent: 0, received: 0, total: 0, msg: '' }
+
+function emitProgress(patch) {
+  dlState = Object.assign({}, dlState, patch || {})
+  try { if (opts.onProgress) opts.onProgress(Object.assign({}, dlState)) } catch (e) { /* ignore */ }
+}
+
+function downloadState() {
+  return Object.assign({}, dlState)
+}
+
+function customUrl() {
+  try {
+    const cfg = opts.getConfig ? (opts.getConfig() || {}) : {}
+    const u = String(cfg.embed_aic_url || '').trim()
+    if (/^https?:\/\//i.test(u)) return u
+  } catch (e) { /* ignore */ }
+  return ''
+}
+
+function openOfficial() {
+  try {
+    require('electron').shell.openExternal(OFFICIAL_PAGE)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, msg: (e && e.message) || String(e) }
+  }
+}
+
+const PAGE_SCAN_JS = `(() => {
+  const abs = (h) => { try { return new URL(h, location.href).href } catch (e) { return '' } };
+  const links = [];
+  document.querySelectorAll('a[href]').forEach((a) => {
+    const href = abs(a.getAttribute('href') || '');
+    const text = (a.innerText || a.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120);
+    if (href) links.push({ href, text });
+  });
+  const html = document.documentElement ? document.documentElement.innerHTML : '';
+  const m = html.match(/https?:\\/\\/[^"'\\\\\\s<>]+\\.(?:zip|exe|7z)(?:\\?[^"'\\\\\\s<>]*)?/gi) || [];
+  return { title: document.title || '', links, files: m };
+})()`
+
+function scoreZip(u, text) {
+  let sc = 0
+  if (/\.zip(\?|$)/i.test(String(u || ''))) sc += 3
+  if (/alice|aic|cradle/i.test(String(u || ''))) sc += 2
+  const t = String(text || '')
+  if (/压缩|zip|下载|windows|win|pc|大陆|国际/i.test(t)) sc += 1
+  if (/mac|osx|android|apk|安装程序|installer|setup/i.test(t + ' ' + u)) sc -= 5
+  return sc
+}
+
+function pickZip(info) {
+  const cands = []
+  for (const f of ((info && info.files) || [])) cands.push({ url: f, score: scoreZip(f, '') })
+  for (const l of ((info && info.links) || [])) {
+    if (/\.zip(\?|$)/i.test(String(l.href || ''))) cands.push({ url: l.href, score: scoreZip(l.href, l.text) })
+  }
+  cands.sort((a, b) => b.score - a.score)
+  return (cands.length && cands[0].score >= 3) ? cands[0].url : ''
+}
+
+// 用隐藏窗口访问官方下载页（走的是 Chromium，能过 Cloudflare 的 JS 验证），抓到 zip 直链就返回
+async function resolveFromOfficialPage() {
+  const electron = require('electron')
+  const ses = electron.session.fromPartition('persist:crdb-aic')
+  let win = null
+  try {
+    win = new electron.BrowserWindow({
+      show: false,
+      width: 1024,
+      height: 768,
+      webPreferences: { session: ses, contextIsolation: true, nodeIntegration: false }
+    })
+    win.loadURL(OFFICIAL_PAGE).catch(() => {})
+    const t0 = Date.now()
+    while (Date.now() - t0 < 30000) {
+      await new Promise(r => setTimeout(r, 1200))
+      if (!win || win.isDestroyed()) break
+      let info = null
+      try { info = await win.webContents.executeJavaScript(PAGE_SCAN_JS, true) } catch (e) { info = null }
+      const url = pickZip(info)
+      if (url) return { ses, url }
+    }
+    return { ses, url: '' }
+  } finally {
+    try { if (win && !win.isDestroyed()) win.destroy() } catch (e) { /* ignore */ }
+  }
+}
+
+function downloadBySession(ses, url, destFile) {
+  return new Promise((resolve) => {
+    let settled = false
+    let timer = null
+    const finish = (r) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      try { ses.removeListener('will-download', onWill) } catch (e) { /* ignore */ }
+      resolve(r)
+    }
+    const onWill = (e, it) => {
+      e.preventDefault()
+      try { it.setSavePath(destFile) } catch (err) { /* ignore */ }
+      it.on('updated', (ev, st) => {
+        const total = st.totalBytes || 0
+        const recv = st.receivedBytes || 0
+        emitProgress({ phase: 'download', received: recv, total, percent: total ? Math.floor(recv * 100 / total) : 0 })
+      })
+      it.on('done', (ev, st) => {
+        if (st === 'completed') finish({ ok: true, file: destFile })
+        else finish({ ok: false, msg: '下载中断（' + st + '）' })
+      })
+    }
+    ses.on('will-download', onWill)
+    timer = setTimeout(() => finish({ ok: false, msg: '下载超时' }), 15 * 60 * 1000)
+    try {
+      ses.downloadURL(url)
+    } catch (e) {
+      finish({ ok: false, msg: '下载失败：' + ((e && e.message) || e) })
+    }
+  })
+}
+
+function extractZip(zipPath, dest) {
+  try { fs.mkdirSync(dest, { recursive: true }) } catch (e) { /* ignore */ }
+  const tries = []
+  if (process.platform === 'win32') {
+    // Win10+ 自带 bsdtar，能直接解 zip；不行再退回 PowerShell
+    tries.push(['tar', ['-xf', zipPath, '-C', dest]])
+    const ps = 'Expand-Archive -LiteralPath ' + JSON.stringify(zipPath) + ' -DestinationPath ' + JSON.stringify(dest) + ' -Force'
+    tries.push(['powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps]])
+  } else {
+    tries.push(['unzip', ['-o', zipPath, '-d', dest]])
+  }
+  for (const [cmd, args] of tries) {
+    try {
+      execFileSync(cmd, args, { stdio: 'ignore', windowsHide: true, timeout: 10 * 60 * 1000 })
+      return true
+    } catch (e) { /* 换下一种 */ }
+  }
+  return false
+}
+
+async function downloadAndInstall() {
+  const def = APPS[0]
+  if (!def) return { ok: false, msg: '没有配置内嵌应用' }
+  if (dlState.busy) return { ok: false, msg: dlState.msg || '正在下载中' }
+  if (findExe(def)) return { ok: true, msg: '已经有程序文件了' }
+
+  dlState = { busy: true, phase: 'resolve', percent: 0, received: 0, total: 0, msg: '正在打开官方下载页…' }
+  emitProgress({})
+  try {
+    let ses = null
+    let url = customUrl()
+    if (url) {
+      try { ses = require('electron').session.fromPartition('persist:crdb-aic') } catch (e) { ses = null }
+    } else {
+      try {
+        const r = await resolveFromOfficialPage()
+        ses = r.ses
+        url = r.url
+      } catch (e) {
+        log('[embed] resolve failed', (e && e.message) || e)
+      }
+    }
+    if (!url || !ses) {
+      emitProgress({ phase: 'fail', msg: '没拿到直链' })
+      return {
+        ok: false,
+        msg: '没能从官方下载页拿到直链（可能被安全验证拦住了）。已为你打开官方下载页，手动下载 zip 后再点“选择已下载的压缩包”。'
+      }
+    }
+
+    emitProgress({ phase: 'download', percent: 0, received: 0, total: 0, msg: '开始下载…' })
+    const tmp = path.join(os.tmpdir(), 'crdb-aicradle.zip')
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp) } catch (e) { /* ignore */ }
+    const d = await downloadBySession(ses, url, tmp)
+    if (!d.ok) {
+      emitProgress({ phase: 'fail', msg: d.msg })
+      return d
+    }
+
+    emitProgress({ phase: 'extract', percent: 100, msg: '下载完成，正在解压…' })
+    const dir = appRoot(def.dir)
+    if (!extractZip(tmp, dir)) {
+      emitProgress({ phase: 'fail', msg: '解压失败' })
+      return { ok: false, msg: '解压失败（压缩包可能损坏）' }
+    }
+    try { fs.unlinkSync(tmp) } catch (e) { /* ignore */ }
+
+    emitProgress({ phase: 'done', percent: 100, msg: '已安装' })
+    if (isEnabled(def)) startOne(def.id)
+    return { ok: true, msg: '《爱丽丝的摇篮》已下载并解压到 aicradle/' }
+  } finally {
+    dlState.busy = false
+  }
+}
+
+// 用户自己下载好的 zip：直接解压进 aicradle/ 并接管
+function installFromZip(zipPath) {
+  const def = APPS[0]
+  if (!def) return { ok: false, msg: '没有配置内嵌应用' }
+  if (!zipPath) return { ok: false, msg: '没有选择文件' }
+  if (!/\.zip$/i.test(zipPath)) return { ok: false, msg: '只支持 zip 压缩包（官方提供的是 zip）' }
+  let exists = false
+  try { exists = fs.existsSync(zipPath) } catch (e) { exists = false }
+  if (!exists) return { ok: false, msg: '文件不存在' }
+  const dir = appRoot(def.dir)
+  if (!extractZip(zipPath, dir)) return { ok: false, msg: '解压失败（压缩包可能损坏）' }
+  if (isEnabled(def)) startOne(def.id)
+  return { ok: true, msg: '已解压到 aicradle/', status: statusOf(def) }
+}
+
 // 设置保存后调用：按 data.json 里的开关决定启停
 function reload() {
   for (const def of APPS) {
@@ -351,11 +576,16 @@ function reload() {
 
 module.exports = {
   APPS,
+  OFFICIAL_PAGE,
   configure,
   findExe,
   infoAll,
   startAll,
   stopAll,
   reload,
-  appById
+  appById,
+  downloadAndInstall,
+  installFromZip,
+  openOfficial,
+  downloadState
 }

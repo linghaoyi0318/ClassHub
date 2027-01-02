@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld('crdb', {
   frpInfo: () => ipcRenderer.invoke('frp-info'),
   embedInfo: () => ipcRenderer.invoke('embed-info'),
   embedReload: () => ipcRenderer.invoke('embed-reload'),
+  embedDownload: () => ipcRenderer.invoke('embed-download'),
+  embedPickZip: () => ipcRenderer.invoke('embed-pick-zip'),
+  embedOpenOfficial: () => ipcRenderer.invoke('embed-open-official'),
+  onEmbedProgress: (cb) => ipcRenderer.on('embed-progress', (e, evt) => cb(evt)),
   notify: (title, body) => ipcRenderer.invoke('notify', title, body),
   onWindowShown: (cb) => {
     ipcRenderer.on('window-shown', () => cb())

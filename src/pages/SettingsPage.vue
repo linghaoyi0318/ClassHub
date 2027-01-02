@@ -383,6 +383,8 @@ async function refreshFrp() {
 }
 const embedBusy = ref(false)
 const embedInfo = ref([])
+const dlBusy = ref(false)
+const dlInfo = ref({ phase: '', percent: 0, msg: '' })
 async function refreshEmbed() {
   embedBusy.value = true
   try {
@@ -392,6 +394,39 @@ async function refreshEmbed() {
   } catch (e) { /* ignore */ } finally {
     embedBusy.value = false
   }
+}
+async function downloadAic() {
+  if (dlBusy.value) return
+  dlBusy.value = true
+  dlInfo.value = { phase: 'resolve', percent: 0, msg: '正在打开官方下载页…' }
+  try {
+    const r = await window.crdb.embedDownload()
+    if (r && r.ok) ElMessage.success(r.msg || '下载完成')
+    else ElMessage.warning((r && r.msg) || '下载失败')
+  } catch (e) {
+    ElMessage.error('下载失败：' + ((e && e.message) || e))
+  } finally {
+    dlBusy.value = false
+    await refreshEmbed()
+  }
+}
+async function pickZip() {
+  try {
+    if (!(window.crdb && window.crdb.embedPickZip)) return
+    const r = await window.crdb.embedPickZip()
+    if (!r) return
+    if (r.ok) ElMessage.success(r.msg || '已解压')
+    else ElMessage.error(r.msg || '解压失败')
+  } catch (e) {
+    ElMessage.error('解压失败：' + ((e && e.message) || e))
+  } finally {
+    await refreshEmbed()
+  }
+}
+async function openOfficial() {
+  try {
+    if (window.crdb && window.crdb.embedOpenOfficial) await window.crdb.embedOpenOfficial()
+  } catch (e) { /* ignore */ }
 }
 const webLocalUrl = computed(() => 'http://127.0.0.1:' + (Number(form.web_port) || 25565))
 const webFrpUrl = computed(() => {
@@ -516,6 +551,9 @@ onMounted(() => {
   readBg()
   wireUpdateEvents()
   refreshEmbed()
+  if (window.crdb && window.crdb.onEmbedProgress) {
+    window.crdb.onEmbedProgress((evt) => { dlInfo.value = evt || {} })
+  }
 })
 
 function pairs(t) {
@@ -1150,6 +1188,14 @@ function openSwap() {
           <div class="text-[13px]" style="color: var(--crdb-dim)">
             <div v-for="e in embedInfo" :key="e.id">{{ e.name }}：{{ e.msg }}<span v-if="e.running">（PID {{ e.pid }}）</span></div>
             <div>后台静默运行，不显示托盘图标、不新建窗口，CRDB 退出时一并结束。</div>
+          </div>
+          <div v-if="embedInfo.length && !embedInfo[0].found" class="mt-2 flex flex-wrap items-center gap-2">
+            <el-button size="small" type="primary" :loading="dlBusy" @click="downloadAic">下载《爱丽丝的摇篮》</el-button>
+            <el-button size="small" @click="pickZip">选择已下载的压缩包</el-button>
+            <el-button size="small" @click="openOfficial">打开官方下载页</el-button>
+          </div>
+          <div v-if="dlBusy || (dlInfo && dlInfo.msg)" class="text-[13px] mt-1" style="color: var(--crdb-dim)">
+            {{ dlInfo.msg }}<span v-if="dlInfo.phase === 'download' && dlInfo.percent">（{{ dlInfo.percent }}%）</span>
           </div>
         </el-tab-pane>
 

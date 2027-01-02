@@ -528,6 +528,24 @@ ipcMain.handle('open-debug-window', async () => { createDebugWindow(); return tr
 ipcMain.handle('frp-info', async () => frpInfo())
 ipcMain.handle('embed-info', async () => embed.infoAll())
 ipcMain.handle('embed-reload', async () => embed.reload())
+ipcMain.handle('embed-download', async () => embed.downloadAndInstall())
+ipcMain.handle('embed-open-official', async () => embed.openOfficial())
+ipcMain.handle('embed-pick-zip', async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: '选择《爱丽丝的摇篮》压缩包',
+    properties: ['openFile'],
+    filters: [
+      { name: '压缩包 (zip)', extensions: ['zip'] },
+      { name: '所有文件', extensions: ['*'] }
+    ]
+  })
+  if (r.canceled || !r.filePaths.length) return null
+  try {
+    return embed.installFromZip(r.filePaths[0])
+  } catch (e) {
+    return { ok: false, msg: '解压失败：' + ((e && e.message) || e) }
+  }
+})
 
 ipcMain.handle('notify', async (e, title, body) => {
   try {
@@ -680,7 +698,12 @@ if (!gotLock) {
     embed.configure({
       rootDir: app.isPackaged ? process.resourcesPath : path.join(__dirname, '..'),
       getConfig: readEmbedConfig,
-      log: (...a) => console.log(...a)
+      log: (...a) => console.log(...a),
+      onProgress: (evt) => {
+        try {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('embed-progress', evt)
+        } catch (e) { /* ignore */ }
+      }
     })
     if (!isDebug) embed.startAll()
 
