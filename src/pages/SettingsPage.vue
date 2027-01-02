@@ -1053,7 +1053,7 @@ function openSwap() {
             <el-radio-button label="dark">深色</el-radio-button>
             <el-radio-button label="light">浅色</el-radio-button>
           </el-radio-group>
-          <div class="text-[14px] mb-1">节日主题</div>
+          <div class="text-[14px] mb-1">节日主题 <span class="text-[12px]" style="color: var(--crdb-dim)">（12月20日–1月5日 自动用新年）</span></div>
           <el-radio-group v-model="form.festival" class="mb-4">
             <el-radio-button label="">无</el-radio-button>
             <el-radio-button label="newyear">新年（红 + 灯笼）</el-radio-button>

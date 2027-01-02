@@ -32,6 +32,16 @@ const navItems = computed(() => {
 })
 
 const isDark = computed(() => (data.value?.ui_theme || 'dark') === 'dark')
+// 12月20日 到 1月5日 自动用新年主题
+function inNewYearRange(d) {
+  const m = d.getMonth() + 1, day = d.getDate()
+  return (m === 12 && day >= 20) || (m === 1 && day <= 5)
+}
+const isFestival = computed(() => {
+  const t = new Date()
+  if (inNewYearRange(t)) return true
+  return data.value?.festival === 'newyear'
+})
 
 function applyTheme() {
   const el = document.documentElement
@@ -319,8 +329,8 @@ async function exitApp() {
 </script>
 
 <template>
-  <div class="flex flex-col h-full relative crdb-root" :class="{ 'has-bg': !!bg, 'festival-newyear': data?.festival === 'newyear', 'alarm-edge': alarmOn }" :style="[rootStyle]">
-    <template v-if="data?.festival === 'newyear'">
+  <div class="flex flex-col h-full relative crdb-root" :class="{ 'has-bg': !!bg, 'festival-newyear': isFestival, 'alarm-edge': alarmOn }" :style="[rootStyle]">
+    <template v-if="isFestival">
       <div class="lantern lantern-l"></div>
       <div class="lantern lantern-r"></div>
     </template>
@@ -397,7 +407,7 @@ async function exitApp() {
     </div>
 
       <div class="absolute bottom-1.5 right-3 text-[12px] select-none pointer-events-none"
-           style="color: var(--crdb-dim)">V2.8.8</div>
+           style="color: var(--crdb-dim)">V2.8.9</div>
 
     <div v-if="guideLock" class="guide-block"></div>
     <div v-if="guideTip" class="guide-tip-line">{{ guideTip }}</div>
